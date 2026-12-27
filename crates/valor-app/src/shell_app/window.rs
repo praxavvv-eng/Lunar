@@ -10,6 +10,15 @@ pub(super) struct Presentation {
     keyboard: bool,
 }
 impl Presentation {
+    pub fn enter_player(&mut self, ctx: &egui::Context) {
+        self.library_full = self.full;
+        self.keyboard = false;
+        self.revealed = false;
+        self.set(ctx, true);
+    }
+    pub fn exit_player(&mut self, ctx: &egui::Context) {
+        self.set(ctx, self.library_full);
+    }
     pub fn init(&mut self, ctx: &egui::Context) {
         if !self.started {
             self.started = true;
@@ -91,6 +100,9 @@ impl ValorShellApp {
                 ctx.send_viewport_cmd(Window::StartDrag);
             }
         }
+        if player && state.full {
+            return;
+        }
         let bar = Rect::from_min_size(b.right_top() + vec2(-143., 8.), vec2(134., 38.));
         let hot = Rect::from_min_size(b.right_top() + vec2(-160., 0.), vec2(160., 9.));
         let keyboard = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::F10));
@@ -168,5 +180,27 @@ impl ValorShellApp {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn presentation_restores_both_modes() {
+    let ctx = egui::Context::default();
+    let mut state = Presentation::default();
+    for library in [true, false, true, false] {
+        let out = ctx.run_ui(Default::default(), |_| {
+            state.full = library;
+            state.enter_player(&ctx);
+            assert!(state.full);
+            state.set(&ctx, true);
+            state.exit_player(&ctx);
+            assert_eq!(state.full, library);
+        });
+        let switches = out.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .iter()
+            .filter(|c| matches!(c, Window::Fullscreen(_)))
+            .count();
+        assert_eq!(switches, if library { 0 } else { 2 });
     }
 }

@@ -542,14 +542,14 @@ impl ValorShellApp {
             .or_else(|| g.files.iter().find(|v| v.available));
         if let Some((fp, at, label)) = resume {
             if pill(&mut row, icon::PLAY, &label, true).clicked() {
-                self.start(g, &fp, at)
+                self.start(ui.ctx(), g, &fp, at)
             }
             if !home && orb(&mut row, icon::ROTATE_CCW, "Start over", 46.).clicked() {
-                self.start(g, &fp, 0.)
+                self.start(ui.ctx(), g, &fp, 0.)
             }
         } else if let Some(v) = first {
             if pill(&mut row, icon::PLAY, "Play", true).clicked() {
-                self.start(g, &v.item.fingerprint, 0.)
+                self.start(ui.ctx(), g, &v.item.fingerprint, 0.)
             }
         } else {
             small(&mut row, "Offline")
@@ -771,7 +771,7 @@ impl ValorShellApp {
             .clicked()
         {
             if let Some((fp, at, _)) = progress_info.filter(|_| watch) {
-                self.start(g, &fp, at)
+                self.start(ui.ctx(), g, &fp, at)
             } else {
                 self.open(g)
             }

@@ -1434,7 +1434,7 @@ impl ValorShellApp {
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .clicked()
             {
-                self.start(g, fp, resume);
+                self.start(ui.ctx(), g, fp, resume);
             }
         }
         self.mapping(ui, g, info);

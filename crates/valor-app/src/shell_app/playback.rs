@@ -30,7 +30,7 @@ fn flyout(ui: &mut Ui, code: &str, title: &str, size: f32, width: f32, body: imp
     let popup = egui::Popup::from_toggle_button_response(&button)
         .align(egui::emath::RectAlign::TOP_END)
         .align_alternatives(&[])
-        .gap(16.)
+        .gap(10.)
         .width(width)
         .frame(
             Frame::new()
@@ -40,7 +40,7 @@ fn flyout(ui: &mut Ui, code: &str, title: &str, size: f32, width: f32, body: imp
                     33,
                     if translucent(ui.ctx()) { 223 } else { 251 },
                 ))
-                .corner_radius(22)
+                .corner_radius(17)
                 .inner_margin(10)
                 .stroke(Stroke::new(1., Color32::from_white_alpha(28)))
                 .shadow(ui.visuals().popup_shadow),
@@ -56,7 +56,7 @@ fn flyout(ui: &mut Ui, code: &str, title: &str, size: f32, width: f32, body: imp
     popup.show(|ui| {
         ui.set_width(width - 20.);
         ui.spacing_mut().item_spacing = vec2(0., 3.);
-        let (heading, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.), Sense::hover());
+        let (heading, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.), Sense::hover());
         glyph(
             ui.painter(),
             heading.left_center() + vec2(19., -2.),
@@ -177,7 +177,7 @@ impl ValorShellApp {
             self.play.error = Some(e);
         }
     }
-    pub(super) fn start(&mut self, g: &Arc<Group>, fp: &str, at: f64) {
+    pub(super) fn start(&mut self, ctx: &egui::Context, g: &Arc<Group>, fp: &str, at: f64) {
         let start = Instant::now();
         let list: Vec<_> = g.files.iter().filter(|v| v.available).collect();
         let Some(index) = list.iter().position(|v| v.item.fingerprint == fp) else {
@@ -190,7 +190,7 @@ impl ValorShellApp {
             .iter()
             .map(|v| PathBuf::from(&v.item.file_path))
             .collect();
-        self.presentation.library_full = self.presentation.full;
+        self.presentation.enter_player(ctx);
         self.playing = Some(g.clone());
         self.play = Controls::default();
         self.play.previous_token = Some(self.player.snapshot().read().token);
@@ -332,7 +332,7 @@ impl ValorShellApp {
         let token = self.player.snapshot().read().token;
         self.release_hold(token, false);
         self.command(Cmd::Stop { token });
-        self.presentation.set(ctx, self.presentation.library_full);
+        self.presentation.exit_player(ctx);
         self.playing = None;
         self.play = Controls::default();
         ctx.request_repaint();
@@ -409,11 +409,7 @@ impl ValorShellApp {
         })
         };
         if key(Key::Escape) {
-            if self.presentation.full {
-                self.full(ctx)
-            } else {
-                self.leave(ctx)
-            }
+            self.leave(ctx);
             return;
         }
         if key(Key::F) || key(Key::F11) {
@@ -660,9 +656,25 @@ impl ValorShellApp {
             spinner(&p, r.center(), ctx.input(|i| i.time));
             ctx.request_repaint_after(Duration::from_millis(30));
         }
+        let wide = r.width() > 900.;
+        let pad = (r.width() * 0.029).clamp(18., 48.);
+        let spread = if wide { 112. } else { 90. };
+        let main_size = if wide { 76. } else { 64. };
+        let skip_size = main_size - 18.;
         let hovering = ctx.input(|i| {
             i.pointer.hover_pos().is_some_and(|pt| {
-                r.contains(pt) && (pt.y > r.bottom() - 170. || pt.y < r.top() + 84.)
+                r.contains(pt)
+                    && (pt.y > r.bottom() - 128.
+                        || (pt.y < r.top() + 72.
+                            && (pt.x < r.left() + pad + 48. || pt.x > r.right() - pad - 204.))
+                        || [-spread, 0., spread].iter().any(|dx| {
+                            pt.distance(r.center() + vec2(*dx, 0.))
+                                < if *dx == 0. {
+                                    main_size / 2.
+                                } else {
+                                    skip_size / 2.
+                                }
+                        }))
             })
         });
         let show = visible(
@@ -676,7 +688,11 @@ impl ValorShellApp {
             self.play.drag.is_some(),
         );
         // Controls dissolve in and out instead of snapping.
-        let opacity = ctx.animate_bool_with_time(egui::Id::unique("player-chrome"), show, 0.24);
+        let opacity = ctx.animate_bool_with_time(
+            egui::Id::unique("player-chrome"),
+            show,
+            if show { 0.12 } else { 0.21 },
+        );
         ctx.request_repaint_after(Duration::from_millis(if s.state == State::Playing {
             80
         } else if s.state == State::Loading {
@@ -725,7 +741,7 @@ impl ValorShellApp {
             && matches!(s.state, State::Playing | State::Paused)
         {
             // Fixed height, so it never moves away from a pointer that wakes the controls.
-            let lift = 142.;
+            let lift = 134.;
             let mut next = ui.new_child(
                 UiBuilder::new()
                     .id_salt("next-up")
@@ -746,8 +762,7 @@ impl ValorShellApp {
                 return;
             }
         }
-        let wide = r.width() > 900.;
-        let pad = if wide { 40. } else { 18. };
+
         let mut faded = p.clone();
         faded.multiply_opacity(opacity);
         scrim(
@@ -789,7 +804,7 @@ impl ValorShellApp {
         }
 
         // Volume, top right.
-        let slider = if wide { 120. } else { 80. };
+        let slider = if wide { 106. } else { 78. };
         let volume_box = Rect::from_min_size(
             pos2(r.right() - pad - slider - 70., r.top() + 24.),
             vec2(slider + 70., 46.),
@@ -841,9 +856,13 @@ impl ValorShellApp {
 
         // Transport, centred on the picture.
         let step = self.prefs.interval;
-        let spread = if wide { 138. } else { 100. };
+
         let paused = s.state == State::Paused;
-        for (dx, size, dir) in [(-spread, 68., -1), (0., 90., 0), (spread, 68., 1)] {
+        for (dx, size, dir) in [
+            (-spread, skip_size, -1),
+            (0., main_size, 0),
+            (spread, skip_size, 1),
+        ] {
             let rect = Rect::from_center_size(r.center() + vec2(dx, 0.), vec2(size, size));
             let button =
                 chrome.interact(rect, chrome.scope_id().with(("move", dir)), Sense::click());
@@ -853,9 +872,9 @@ impl ValorShellApp {
             let at = rect.center();
             if dir == 0 {
                 if paused {
-                    play_shape(painter, at + vec2(3., 0.), 34., Color32::WHITE);
+                    play_shape(painter, at + vec2(2., 0.), size * 0.39, Color32::WHITE);
                 } else {
-                    pause_shape(painter, at, 32., Color32::WHITE);
+                    pause_shape(painter, at, size * 0.36, Color32::WHITE);
                 }
             } else {
                 glyph(
@@ -866,14 +885,14 @@ impl ValorShellApp {
                     } else {
                         icon::ROTATE_CW
                     },
-                    36.,
+                    size * 0.60,
                     WHITE,
                 );
                 painter.text(
                     at + vec2(0., 1.),
                     Align2::CENTER_CENTER,
                     step,
-                    semi(11.),
+                    semi(10.),
                     WHITE,
                 );
             }
@@ -896,7 +915,7 @@ impl ValorShellApp {
         }
 
         // Timeline.
-        let y = r.bottom() - 54.;
+        let y = r.bottom() - 48.;
         let seek = Rect::from_min_max(
             pos2(r.left() + pad, y - 13.),
             pos2(r.right() - pad, y + 13.),
@@ -931,7 +950,7 @@ impl ValorShellApp {
             drag.hovered() || drag.dragged(),
             0.14,
         );
-        let thick = 5. + 4. * grow;
+        let thick = 3.5 + 3. * grow;
         let line = Rect::from_center_size(seek.center(), vec2(seek.width(), thick));
         let painter = chrome.painter().clone();
         painter.rect_filled(line, 5, Color32::from_white_alpha(70));
@@ -943,7 +962,7 @@ impl ValorShellApp {
         if grow > 0. {
             painter.circle_filled(
                 line.left_center() + vec2(line.width() * frac, 0.),
-                8. * grow,
+                6.5 * grow,
                 Color32::WHITE,
             );
         }
@@ -951,7 +970,11 @@ impl ValorShellApp {
             (seek.left(), clock(at), Align2::LEFT_CENTER),
             (
                 seek.right(),
-                format!("−{}", clock((s.duration_secs - at).max(0.))),
+                format!(
+                    "−{}   /   {}",
+                    clock((s.duration_secs - at).max(0.)),
+                    clock(s.duration_secs)
+                ),
                 Align2::RIGHT_CENTER,
             ),
         ] {
@@ -1065,12 +1088,12 @@ impl ValorShellApp {
         let heading = wrapped(
             &faded,
             &title,
-            bold(if wide { 30. } else { 21. }),
+            bold(if wide { 25. } else { 20. }),
             WHITE,
             room,
             1,
         );
-        let base = y - 24.;
+        let base = y - 26.;
         let heading_at = pos2(r.left() + pad, base - heading.size().y);
         faded.galley(heading_at, heading, WHITE);
         if !subtitle.is_empty() {

@@ -75,7 +75,7 @@ impl ValorShellApp {
             return;
         }
         let b = ui.max_rect();
-        let ctx = ui.ctx();
+        let ctx = &ui.ctx().clone();
         let state = &mut self.presentation;
         let player = self.playing.is_some();
         if !player && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::F11)) {

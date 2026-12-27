@@ -292,7 +292,7 @@ impl LruTextureCache {
 fn decode_disk_thumbnail(path: &std::path::Path) -> Option<ColorImage> {
     let meta = std::fs::metadata(path).ok()?;
     let len = meta.len();
-    if len == 0 || len > 5_000_000 {
+    if len == 0 || len > 10_000_000 {
         return None;
     }
     let img = image::ImageReader::open(path)
@@ -304,7 +304,11 @@ fn decode_disk_thumbnail(path: &std::path::Path) -> Option<ColorImage> {
     // Size according to the requested TMDB variant, including old cache entries.
     let edge = match path.file_name()?.to_str()?.split('_').next()? {
         "w1280" => 1280,
-        "w780" => 780,
+        "original" => 2048,
+        "still" => 800,
+        "h632" => 632,
+        "w500" => 750,
+        "w780" => 1170,
         "w342" => 540,
         "w300" => 320,
         _ => 600,

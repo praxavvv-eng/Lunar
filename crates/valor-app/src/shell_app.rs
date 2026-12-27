@@ -487,6 +487,41 @@ const PAGES: [&str; 7] = [
     "Settings",
 ];
 type ResultApp<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+#[derive(Clone, Copy)]
+enum ImageKind {
+    Poster,
+    Backdrop,
+    Still,
+    Face,
+    Logo,
+}
+impl ImageKind {
+    fn size(self, px: f32, high: bool) -> &'static str {
+        match self {
+            Self::Poster if high && px > 500. => "w780",
+            Self::Poster if high && px > 300. => "w500",
+            Self::Poster => "w342",
+            Self::Backdrop if high && px > 1400. => "original",
+            Self::Backdrop if px > 780. => "w1280",
+            Self::Backdrop => "w780",
+            Self::Still if high && px > 320. => "still",
+            Self::Still => "w300",
+            Self::Face if high && px > 185. => "h632",
+            Self::Face => "w185",
+            Self::Logo if high && px > 500. => "original",
+            Self::Logo => "w500",
+        }
+    }
+    fn legacy(self) -> &'static str {
+        match self {
+            Self::Poster => "w342",
+            Self::Backdrop => "w1280",
+            Self::Still => "w300",
+            Self::Face => "w185",
+            Self::Logo => "w500",
+        }
+    }
+}
 struct Art {
     dir: PathBuf,
     cache: LruTextureCache,
@@ -497,6 +532,29 @@ struct Art {
     failed: HashMap<String, Instant>,
 }
 impl Art {
+    fn image(
+        &mut self,
+        ui: &Ui,
+        kind: ImageKind,
+        width: f32,
+        high: bool,
+        path: Option<&str>,
+    ) -> Option<egui::TextureHandle> {
+        let path = path?;
+        let size = kind.size(width * ui.ctx().pixels_per_point(), high);
+        let current = self.load(ui.ctx(), size, Some(path));
+        if current.is_some() || size == kind.legacy() {
+            return current;
+        }
+        let fallback = format!("{}_{}", kind.legacy(), path.trim_start_matches('/'));
+        if self.ready.contains(&fallback) {
+            return self
+                .cache
+                .get_or_request(ui.ctx(), &fallback, Some(&self.dir.join(&fallback)))
+                .cloned();
+        }
+        None
+    }
     fn load(
         &mut self,
         ctx: &egui::Context,
@@ -504,6 +562,13 @@ impl Art {
         path: Option<&str>,
     ) -> Option<egui::TextureHandle> {
         let name = path?.trim_start_matches('/');
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        {
+            return None;
+        }
         let key = format!("{size}_{name}");
         if self.ready.contains(&key) {
             return self
@@ -515,7 +580,7 @@ impl Art {
             && self
                 .failed
                 .get(&key)
-                .is_none_or(|t| t.elapsed().as_secs() > 45)
+                .is_none_or(|t| t.elapsed().as_secs() > 900)
             && self.tx.try_send(key.clone()).is_ok()
         {
             self.waiting.insert(key);
@@ -848,7 +913,7 @@ impl ValorShellApp {
         let w = ui.available_width();
         let cols = ((w + 22.) / 214.).floor().max(2.) as usize;
         let cw = ((w + 22.) / cols as f32 - 22.).floor();
-        let rh = (cw * 1.5).round() + 86.;
+        let rh = (cw * 1.5).round() + 22.;
         let (all, _) =
             ui.allocate_exact_size(vec2(w, n.div_ceil(cols) as f32 * rh), Sense::hover());
         let start = ((ui.clip_rect().top() - all.top()) / rh).floor().max(0.) as usize * cols;
@@ -971,7 +1036,8 @@ impl eframe::App for ValorShellApp {
                     .id_salt("detail-back")
                     .max_rect(Rect::from_min_size(at, vec2(42., 42.))),
             );
-            let escape = ui.input(|i| i.key_pressed(Key::Escape))
+            let escape = self.map.is_none()
+                && ui.input(|i| i.key_pressed(Key::Escape))
                 && !egui::Popup::is_any_open(ui.ctx())
                 && !ui.ctx().egui_wants_keyboard_input();
             if orb(&mut back, icon::ARROW_LEFT, "Back to library  Esc", 42.).clicked() {
@@ -1104,10 +1170,13 @@ impl ValorShellApp {
                             }
                             let c = area.center_top() + vec2(0., 48.);
                             let p = ui.painter();
-                            if let Some(photo) =
-                                self.art
-                                    .load(ui.ctx(), "w185", person.profile_path.as_deref())
-                            {
+                            if let Some(photo) = self.art.image(
+                                ui,
+                                ImageKind::Face,
+                                96.,
+                                self.prefs.high_art,
+                                person.profile_path.as_deref(),
+                            ) {
                                 let uv = Rect::from_min_size(
                                     pos2(0., 0.08),
                                     vec2(1., (photo.size_vec2().x / photo.size_vec2().y).min(0.92)),
@@ -1238,10 +1307,13 @@ impl ValorShellApp {
             let cover = slot.expand2(slot.size() * 0.018 * t);
             let p = ui.painter();
             p.rect_filled(cover, 12, TILE);
-            if let Some(tex) =
-                self.art
-                    .load(ui.ctx(), "w300", ep.and_then(|e| e.still_path.as_deref()))
-            {
+            if let Some(tex) = self.art.image(
+                ui,
+                ImageKind::Still,
+                cw,
+                self.prefs.high_art,
+                ep.and_then(|e| e.still_path.as_deref()),
+            ) {
                 picture(p, cover, &tex, 12);
             } else {
                 fade(
@@ -1508,4 +1580,13 @@ mod layout_tests {
         assert!(reopened.latest(&groups[0]).is_some());
         reopened.on_exit(None);
     }
+}
+
+#[test]
+fn art_quality_scales_with_physical_size() {
+    assert_eq!(ImageKind::Poster.size(410., true), "w500");
+    assert_eq!(ImageKind::Backdrop.size(1920., true), "original");
+    assert_eq!(ImageKind::Backdrop.size(1920., false), "w1280");
+    assert_eq!(ImageKind::Face.size(192., true), "h632");
+    assert_eq!(ImageKind::Still.size(260., true), "w300");
 }

@@ -643,11 +643,19 @@ pub fn artwork(
     dir: PathBuf,
     ctx: egui::Context,
 ) -> (mpsc::SyncSender<String>, Receiver<(String, bool)>) {
-    let (tx, rx) = mpsc::sync_channel::<String>(48);
+    let (tx, rx) = mpsc::sync_channel::<String>(16);
     let (out, done) = mpsc::channel();
     std::thread::spawn(move || {
         let agent = http();
         let _ = std::fs::create_dir_all(&dir);
+        // Index disk hits off the UI thread before upgrading legacy sizes.
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let key = entry.file_name().to_string_lossy().into_owned();
+            if key.contains('_') && !key.ends_with(".partial") && out.send((key, true)).is_err() {
+                return;
+            }
+        }
+        ctx.request_repaint();
         for key in rx {
             if !key
                 .bytes()
@@ -658,6 +666,7 @@ pub fn artwork(
             let Some((size, name)) = key.split_once('_') else {
                 continue;
             };
+            let size = if size == "still" { "original" } else { size };
             let file = dir.join(&key);
             let good = file.is_file()
                 || agent
@@ -668,7 +677,7 @@ pub fn artwork(
                     .and_then(|mut r| {
                         r.body_mut()
                             .with_config()
-                            .limit(5_000_000)
+                            .limit(10_000_000)
                             .read_to_vec()
                             .ok()
                     })

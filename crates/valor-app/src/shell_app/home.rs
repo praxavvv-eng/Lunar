@@ -704,8 +704,7 @@ impl ValorShellApp {
             Stroke::new(1. + hot, Color32::from_white_alpha(22 + (130. * hot) as u8)),
             egui::StrokeKind::Inside,
         );
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name(g, &m)));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name(g, &m)));
         if !watch && (missing || hot > 0.) {
             let mut paint = p.with_clip_rect(cover.shrink(2.).intersect(ui.clip_rect()));
             if !missing {

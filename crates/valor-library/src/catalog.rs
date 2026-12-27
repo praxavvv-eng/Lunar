@@ -278,6 +278,11 @@ mod tests {
             updated_at: chrono::Utc::now(),
         })
         .unwrap();
+        db.set_kv(&format!("episode/{fp}"), "[0,7]").unwrap();
+        assert!(groups(&db, &r).unwrap()[0]
+            .files
+            .iter()
+            .any(|v| v.name.season == Some(0) && v.name.ep == Some(7)));
         db.set_kv(&format!("episode/{fp}"), "[3,7]").unwrap();
         let renamed = folder.join("Episode 1.mkv");
         fs::rename(&one, &renamed).unwrap();

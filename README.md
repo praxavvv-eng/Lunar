@@ -1,8 +1,14 @@
 # Lunar for Windows
 
-Lunar 2.1 is a local movie and series player for Windows x64, based on [Valor v1.1.0](https://github.com/harsheye/valor/tree/b74fb58be82c15fbc25127cddcc927be4bc51acf). Lunar bundles Inter and Lucide. The original MIT license and copyright are in LICENSE. Component licenses accompany the executable.
+Lunar 2.2 is a local movie and series player for Windows x64, based on [Valor v1.1.0](https://github.com/harsheye/valor/tree/b74fb58be82c15fbc25127cddcc927be4bc51acf). Lunar bundles Inter and Lucide. The original MIT license and copyright are in LICENSE. Component licenses accompany the executable.
 
-[Download Lunar Redesign 2.1.0](https://github.com/praxavvv-eng/Lunar/releases/download/v2.1.0/Lunar-Redesign-Setup.exe) · [Standard installer](https://github.com/praxavvv-eng/Lunar/releases/download/v2.1.0/Lunar-Setup.exe) · [Portable ZIP](https://github.com/praxavvv-eng/Lunar/releases/download/v2.1.0/Lunar-Portable-x64.zip) · [Release notes and checksums](https://github.com/praxavvv-eng/Lunar/releases/tag/v2.1.0)
+[Download Lunar Redesign 2.2.0](https://github.com/praxavvv-eng/Lunar/releases/download/v2.2.0/Lunar-Redesign-Setup.exe) · [Standard installer](https://github.com/praxavvv-eng/Lunar/releases/download/v2.2.0/Lunar-Setup.exe) · [Portable ZIP](https://github.com/praxavvv-eng/Lunar/releases/download/v2.2.0/Lunar-Portable-x64.zip) · [Release notes and checksums](https://github.com/praxavvv-eng/Lunar/releases/tag/v2.2.0)
+
+## What's new
+
+The library opens borderless. Use F11 to restore a window and F10 for window controls. Settings → Appearance offers four navigation styles, optional translucent glass and Standard or High artwork quality. The player automatically enters fullscreen.
+
+Continue Watching starts at a 15 second resume position. Hover or tab to a card and use the × action to hide the whole title. The resume point remains accessible on its detail page. Playing the title again for 12 seconds clears the dismissal. Series details include cached cast photos, regional certification where available and separate local and TMDB counts. Use the episode menu to map a file, including Season 0 for specials.
 
 ## Start watching
 

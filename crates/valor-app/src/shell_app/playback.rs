@@ -806,7 +806,10 @@ impl ValorShellApp {
         // Volume, top right.
         let slider = if wide { 106. } else { 78. };
         let volume_box = Rect::from_min_size(
-            pos2(r.right() - pad - slider - 70., r.top() + 24.),
+            pos2(
+                r.right() - pad - slider - 70. - if self.presentation.full { 0. } else { 140. },
+                r.top() + 24.,
+            ),
             vec2(slider + 70., 46.),
         );
         glass(chrome.painter(), volume_box, 23, 0.);

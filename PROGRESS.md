@@ -7,3 +7,4 @@
 - C · 0297d65 CI identified a viewport borrow conflict, corrected in window.rs. Poster-only grids, hero prefetch, adaptive DPI variants and legacy disk lookup implemented. Next mapping and About, then branding.
 - C · a1ceda9 followed by mapping.rs modal, requested season fetch, immediate placement, About and updated SVG, PNG, 9 ICO sizes and NSIS bitmap. Reviewed vector render. Next D auto fullscreen and overlay.
 - D · 1c4c7d1 followed by unified Play/Resume presentation handling, smaller transport and timeline, single Esc back, presentation tests. WGL extra row and retained frame intact. Next E package and verify source builds.
+- E · accef67 followed by workspace and both NSIS versions 2.2.0. Existing migration test extended to specials. Next verify Windows build, regression results and all three fresh artifacts.

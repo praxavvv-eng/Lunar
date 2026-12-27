@@ -44,9 +44,20 @@ pub fn configure(ctx: &Context) {
     apply(ctx, LIT)
 }
 pub fn apply(ctx: &Context, a: Color32) {
+    appearance(ctx, a, false)
+}
+pub fn translucent(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp(egui::Id::unique("glass")).unwrap_or(false))
+}
+pub fn appearance(ctx: &Context, a: Color32, clear: bool) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("glass"), clear));
     let mut v = Visuals::dark();
     v.panel_fill = INK;
-    v.window_fill = PANEL;
+    v.window_fill = if clear {
+        Color32::from_rgba_unmultiplied(26, 26, 32, 228)
+    } else {
+        PANEL
+    };
     v.window_corner_radius = 14.into();
     v.menu_corner_radius = 12.into();
     v.window_stroke = Stroke::new(1., Color32::from_white_alpha(26));
@@ -124,14 +135,22 @@ pub fn tool(ui: &mut Ui, code: &str, hint: &str, size: f32) -> Response {
 }
 /// Translucent "glass" surface used for everything that floats over artwork.
 pub fn glass(p: &Painter, r: Rect, radius: u8, lift: f32) {
+    let clear = translucent(p.ctx());
     p.rect(
         r,
         radius,
-        Color32::from_rgba_unmultiplied(34, 34, 38, 188)
+        Color32::from_rgba_unmultiplied(34, 34, 38, if clear { 169 } else { 247 })
             .lerp_to_gamma(Color32::from_rgba_unmultiplied(96, 96, 102, 222), lift),
-        Stroke::new(1., Color32::from_white_alpha(30)),
+        Stroke::new(1., Color32::from_white_alpha(if clear { 55 } else { 23 })),
         StrokeKind::Inside,
     );
+    if clear && r.width() > 30. {
+        p.hline(
+            r.x_range().shrink((radius as f32).min(r.height() / 2.)),
+            r.top() + 1.,
+            Stroke::new(1., Color32::from_white_alpha(46)),
+        );
+    }
 }
 /// Round glass button holding an icon.
 pub fn orb(ui: &mut Ui, code: &str, hint: &str, size: f32) -> Response {

@@ -72,7 +72,18 @@ pub(super) const NAV_HEIGHT: f32 = 86.;
 impl ValorShellApp {
     /// Floating tab bar drawn above the page content.
     pub(super) fn nav(&mut self, ui: &mut Ui, bounds: Rect) {
+        let style = self.prefs.navigation.min(3);
         let roomy = bounds.width() > 1080.;
+        let compact = style == 2 || bounds.width() < 900.;
+        let line = style == 1 || style == 3;
+        if style == 3 {
+            let header = Rect::from_min_size(bounds.min, vec2(bounds.width(), 80.));
+            if self.prefs.glass {
+                glass(ui.painter(), header, 0, 0.)
+            } else {
+                ui.painter().rect_filled(header, 0, INK);
+            }
+        }
         let logo = Rect::from_center_size(
             pos2(
                 bounds.left() + inset_of(bounds.width()) + 16.,
@@ -101,6 +112,21 @@ impl ValorShellApp {
             (1, icon::SEARCH),
             (6, icon::SETTINGS),
         ];
+        let mut items = items;
+        if compact {
+            let icons = [
+                icon::HOUSE,
+                icon::SEARCH,
+                icon::CLAPPERBOARD,
+                icon::TV,
+                icon::HEART,
+                icon::SPARKLES,
+                icon::SETTINGS,
+            ];
+            for (page, code) in &mut items {
+                *code = icons[*page];
+            }
+        }
         let widths: Vec<f32> = items
             .iter()
             .map(|(page, code)| {
@@ -120,7 +146,11 @@ impl ValorShellApp {
             .max(logo.right() + 14.)
             .round();
         let capsule = Rect::from_min_size(pos2(left, bounds.top() + 18.), vec2(total, 46.));
-        glass(ui.painter(), capsule, 23, 0.);
+        if !line {
+            glass(ui.painter(), capsule, 23, 0.);
+        } else if style == 1 && self.prefs.glass {
+            glass(ui.painter(), capsule, 12, 0.);
+        }
         let indicator = ui.painter().add(egui::Shape::Noop);
         let mut x = capsule.left() + 5.;
         for (i, (page, code)) in items.into_iter().enumerate() {
@@ -129,7 +159,14 @@ impl ValorShellApp {
             let response = ui.interact(rect, ui.scope_id().with(("nav", page)), Sense::click());
             let t = focus(ui, &response, rect, 18);
             let selected = self.page == page;
-            if selected {
+            if selected && line {
+                let y = rect.bottom() + 2.;
+                ui.painter().hline(
+                    rect.x_range().shrink(10.),
+                    y,
+                    Stroke::new(2., self.prefs.color().lerp_to_gamma(WHITE, 0.25)),
+                );
+            } else if selected {
                 let time = 0.22;
                 let slide = ui.ctx().animate_value_with_time(
                     egui::Id::unique("nav-x"),
@@ -154,7 +191,13 @@ impl ValorShellApp {
                 ui.painter()
                     .rect_filled(rect, 18, Color32::from_white_alpha((28. * t) as u8));
             }
-            let fg = if selected { INK } else { WHITE };
+            let fg = if selected && !line {
+                INK
+            } else if line && !selected && t < 0.1 {
+                Color32::from_gray(201)
+            } else {
+                WHITE
+            };
             if code.is_empty() {
                 ui.painter().text(
                     rect.center(),
@@ -759,7 +802,7 @@ impl ValorShellApp {
             // Paging arrows appear at the edges only while pointing at a row.
             let view = out.inner_rect;
             if ui.rect_contains_pointer(view) {
-                let offset = out.state.offset().x;
+                let offset = out.state.clamped_offset().x;
                 for (show, x, code, hint, dir) in [
                     (
                         offset > 1.,

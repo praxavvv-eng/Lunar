@@ -16,6 +16,8 @@ fn main() -> eframe::Result<()> {
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Lunar")
+            .with_decorations(false)
+            .with_resizable(true)
             .with_drag_and_drop(true)
             .with_icon(std::sync::Arc::new(app_icon))
             .with_inner_size([win_w, win_h])

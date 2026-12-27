@@ -476,6 +476,7 @@ use valor_ui::{texture_cache::LruTextureCache, *};
 mod home;
 mod playback;
 mod settings;
+mod window;
 const PAGES: [&str; 7] = [
     "Home",
     "Search",
@@ -524,6 +525,7 @@ impl Art {
 }
 pub struct ValorShellApp {
     prefs: settings::Preferences,
+    presentation: window::Presentation,
     settings_tab: usize,
     has_key: bool,
     shelves: home::Shelves,
@@ -605,7 +607,7 @@ impl ValorShellApp {
             .get_kv("lunar/preferences")?
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
-        apply(&ctx, prefs.color());
+        appearance(&ctx, prefs.color(), prefs.glass);
         let saved = if native {
             credentials::read()
         } else {
@@ -613,6 +615,7 @@ impl ValorShellApp {
         };
         Ok(Self {
             prefs,
+            presentation: Default::default(),
             settings_tab: 1,
             has_key: !saved.is_empty(),
             shelves: home::Shelves {
@@ -903,8 +906,10 @@ fn episode_number(v: &Video, m: Option<&TmdbSeriesInfo>) -> String {
 impl eframe::App for ValorShellApp {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.drain();
+        self.presentation.init(ui.ctx());
         if self.playing.is_some() {
             self.player_page(ui);
+            self.chrome(ui);
             return;
         }
         let bounds = ui.max_rect();
@@ -945,7 +950,7 @@ impl eframe::App for ValorShellApp {
                 ui.add_space(48.);
             })
             .state
-            .offset()
+            .clamped_offset()
             .y;
         // Details swap the tab bar for a back button that stays put while scrolling.
         if self.detail.is_some() && self.page != 6 {
@@ -989,6 +994,7 @@ impl eframe::App for ValorShellApp {
             );
             self.nav(ui, bounds);
         }
+        self.chrome(ui);
     }
     fn on_exit(&mut self, _: Option<&egui_glow::glow::Context>) {
         self.checkpoint();
@@ -1445,6 +1451,8 @@ mod layout_tests {
             ctx.set_pixels_per_point(scale);
             for page in 0_usize..13 {
                 app.settings_tab = page.saturating_sub(7);
+                app.prefs.navigation = page % 4;
+                app.prefs.glass = page % 2 == 0;
                 app.page = page.min(6);
                 app.detail = None;
                 if page == 7 {
@@ -1476,6 +1484,8 @@ mod layout_tests {
         app.db
             .set_kv("roots", &serde_json::to_string(&app.roots).unwrap())
             .unwrap();
+        app.prefs.glass = true;
+        app.prefs.navigation = 3;
         app.prefs.interval = 15;
         app.save_prefs(&ctx);
         app.dismiss(&app.groups[0].key.clone(), true);
@@ -1484,6 +1494,8 @@ mod layout_tests {
         let mut reopened = ValorShellApp::new_at(ctx, tmp.path().to_owned(), false).unwrap();
         assert_eq!(reopened.roots[2], root);
         assert_eq!(reopened.prefs.interval, 15);
+        assert!(reopened.prefs.glass);
+        assert_eq!(reopened.prefs.navigation, 3);
         let groups = valor_library::catalog::groups(&reopened.db, &reopened.roots).unwrap();
         let (video, position) = reopened.latest(&groups[0]).unwrap();
         assert_eq!(video.item.fingerprint, fp);

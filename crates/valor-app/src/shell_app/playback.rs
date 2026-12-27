@@ -12,7 +12,6 @@ pub(super) struct Controls {
     last_saved: Option<Instant>,
     held: Option<(Instant, f64, bool)>,
     drag: Option<f64>,
-    full: bool,
     sampled: Option<(Instant, f64)>,
     watched: f64,
     current: Option<PathBuf>,
@@ -35,7 +34,12 @@ fn flyout(ui: &mut Ui, code: &str, title: &str, size: f32, width: f32, body: imp
         .width(width)
         .frame(
             Frame::new()
-                .fill(Color32::from_rgba_unmultiplied(30, 30, 33, 247))
+                .fill(Color32::from_rgba_unmultiplied(
+                    30,
+                    30,
+                    33,
+                    if translucent(ui.ctx()) { 223 } else { 251 },
+                ))
                 .corner_radius(22)
                 .inner_margin(10)
                 .stroke(Stroke::new(1., Color32::from_white_alpha(28)))
@@ -186,6 +190,7 @@ impl ValorShellApp {
             .iter()
             .map(|v| PathBuf::from(&v.item.file_path))
             .collect();
+        self.presentation.library_full = self.presentation.full;
         self.playing = Some(g.clone());
         self.play = Controls::default();
         self.play.previous_token = Some(self.player.snapshot().read().token);
@@ -320,30 +325,14 @@ impl ValorShellApp {
         }
     }
     fn full(&mut self, ctx: &egui::Context) {
-        self.play.full = !self.play.full;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.play.full));
-        // A monitor-sized WGL window can switch to direct presentation, leaving
-        // the previous window image frozen on some Windows display drivers.
-        // Keep native borderless positioning/restoration, but extend the client
-        // one physical row beyond the monitor to keep desktop composition.
-        #[cfg(windows)]
-        if self.play.full {
-            if let Some(size) = ctx.input(|i| i.viewport().monitor_size) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
-                    size + vec2(0., 1. / ctx.pixels_per_point()),
-                ));
-            }
-        }
-        ctx.request_repaint();
+        self.presentation.set(ctx, !self.presentation.full);
     }
     fn leave(&mut self, ctx: &egui::Context) {
         self.checkpoint();
         let token = self.player.snapshot().read().token;
         self.release_hold(token, false);
         self.command(Cmd::Stop { token });
-        if self.play.full {
-            self.full(ctx);
-        }
+        self.presentation.set(ctx, self.presentation.library_full);
         self.playing = None;
         self.play = Controls::default();
         ctx.request_repaint();
@@ -420,7 +409,7 @@ impl ValorShellApp {
         })
         };
         if key(Key::Escape) {
-            if self.play.full {
+            if self.presentation.full {
                 self.full(ctx)
             } else {
                 self.leave(ctx)
@@ -631,7 +620,7 @@ impl ValorShellApp {
         }
         let p = ui.painter().clone();
         p.rect_filled(ui.max_rect(), 0, Color32::BLACK);
-        let r = if self.play.full {
+        let r = if self.presentation.full {
             // Keep the mpv target at exact display resolution, even on a
             // compositor surface with an extra row.
             let mut rect = ui.max_rect();
@@ -1058,7 +1047,7 @@ impl ValorShellApp {
         }
         if tool(
             &mut side,
-            if self.play.full {
+            if self.presentation.full {
                 icon::MINIMIZE
             } else {
                 icon::MAXIMIZE

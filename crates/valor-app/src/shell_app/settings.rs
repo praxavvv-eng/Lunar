@@ -3,6 +3,9 @@ use super::*;
 #[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub(super) struct Preferences {
+    pub navigation: usize,
+    pub glass: bool,
+    pub high_art: bool,
     pub accent: [u8; 3],
     pub hide: f64,
     pub interval: u32,
@@ -17,6 +20,9 @@ pub(super) const FITS: [&str; 3] = ["Fit", "Fill", "Original"];
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            navigation: 0,
+            glass: false,
+            high_art: true,
             accent: [148, 102, 214],
             hide: 2.,
             interval: 10,
@@ -52,7 +58,7 @@ fn section(ui: &mut Ui, label: &str) {
 }
 impl ValorShellApp {
     pub(super) fn save_prefs(&mut self, ctx: &egui::Context) {
-        apply(ctx, self.prefs.color());
+        appearance(ctx, self.prefs.color(), self.prefs.glass);
         if self
             .db
             .set_kv(
@@ -145,6 +151,33 @@ impl ValorShellApp {
                 }
             }
             1 => {
+                section(ui,"Navigation style");
+                let w=((ui.available_width()-12.)/2.).floor();
+                ui.horizontal_wrapped(|ui|{
+                    ui.spacing_mut().item_spacing=vec2(10.,10.);
+                    for (i,label) in ["Floating Capsule","Minimal Underline","Compact Icons","Integrated Cinema Bar"].into_iter().enumerate(){
+                        let (r,response)=ui.allocate_exact_size(vec2(w,77.),Sense::click());
+                        let selected=pref.navigation==i;
+                        if response.clicked(){pref.navigation=i;}
+                        let paint=ui.painter();
+                        let ink=if selected{pref.color().lerp_to_gamma(WHITE,0.35)}else{SOFT};
+                        paint.rect_filled(r,12,if selected{pref.color().gamma_multiply(0.27)}else{TILE});
+                        let bar=Rect::from_center_size(r.center_top()+vec2(0.,24.),vec2(if i==3{148.}else{110.},24.));
+                        if i!=1{paint.rect_filled(bar,if i==3{3}else{12},Color32::from_white_alpha(18));}
+                        for k in -2..=2 {
+                            let c=bar.center()+vec2(k as f32*19.,0.);
+                            paint.rect_filled(Rect::from_center_size(c,if i==2{vec2(7.,7.)}else{vec2(13.,4.)}),4,if k== -1{ink}else{Color32::from_white_alpha(86)});
+                            if k== -1&&i==1{paint.hline((c.x-7.)..=(c.x+7.),c.y+7.,Stroke::new(2.,ink));}
+                        }
+                        paint.text(r.center_bottom()-vec2(0.,19.),Align2::CENTER_CENTER,label,medium(13.),WHITE);
+                        focus(ui,&response,r,12);
+                        response.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    }
+                });
+                ui.add_space(10.);
+                ui.checkbox(&mut pref.glass,"Glass appearance");
+                small(ui,"Translucent surfaces and soft highlights. Press F11 to switch window modes.");
+                options(ui,"Artwork quality",&mut pref.high_art,&[(false,"Standard"),(true,"High")]);
                 section(ui, "Accent color");
                 small(ui, "Choose a preset or mix your own color.");
                 ui.add_space(12.);

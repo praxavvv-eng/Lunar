@@ -187,7 +187,7 @@ impl ValorShellApp {
         for g in &self.groups {
             rows[1].push(g.clone());
             rows[g.cat + 2].push(g.clone());
-            if self.latest(g).is_some() {
+            if self.eligible(g) {
                 rows[0].push(g.clone())
             }
         }
@@ -626,6 +626,34 @@ impl ValorShellApp {
             12.,
             SOFT,
         );
+        if watch {
+            let id = response.id.with("dismiss");
+            let close = Rect::from_center_size(slot.right_top() + vec2(-23., 23.), vec2(32., 32.));
+            if ui.rect_contains_pointer(rect)
+                || response.has_focus()
+                || ui.memory(|m| m.has_focus(id))
+            {
+                let x = ui
+                    .interact(close, id, Sense::click())
+                    .on_hover_text("Remove from Continue Watching");
+                p.circle_filled(
+                    close.center(),
+                    16.,
+                    Color32::from_black_alpha(if x.hovered() { 240 } else { 185 }),
+                );
+                glyph(p, close.center(), icon::X, 16., WHITE);
+                focus(ui, &x, close, 16);
+                if x.clicked() || (response.has_focus() && ui.input(|i| i.key_pressed(Key::Delete)))
+                {
+                    self.dismiss(&g.key, true);
+                    ui.ctx().request_repaint();
+                    return;
+                }
+                if close.contains(ui.input(|i| i.pointer.interact_pos()).unwrap_or_default()) {
+                    return;
+                }
+            }
+        }
         if response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .clicked()

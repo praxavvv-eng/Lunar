@@ -551,6 +551,7 @@ pub struct ValorShellApp {
     lunar: egui::TextureHandle,
     logo: egui::TextureHandle,
     map: Option<(String, u32, u32)>,
+    dismissed: HashSet<String>,
     positions: HashMap<String, PlaybackPosition>,
     player: PlayerService,
     playing: Option<Arc<Group>>,
@@ -618,6 +619,10 @@ impl ValorShellApp {
                 dirty: true,
                 ..Default::default()
             },
+            dismissed: db
+                .get_kv("lunar/dismissed")?
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default(),
             db,
             worker,
             roots,
@@ -720,6 +725,31 @@ impl ValorShellApp {
         self.refresh();
     }
 
+    fn dismiss(&mut self, key: &str, hide: bool) {
+        if self.dismissed.contains(key) == hide {
+            return;
+        }
+        let mut next = self.dismissed.clone();
+        if hide {
+            next.insert(key.into());
+        } else {
+            next.remove(key);
+        }
+        if self
+            .db
+            .set_kv("lunar/dismissed", &serde_json::to_string(&next).unwrap())
+            .is_ok()
+        {
+            self.dismissed = next;
+            self.shelves.dirty = true;
+        } else {
+            self.note = "Could not update Continue Watching.".into();
+        }
+    }
+    fn eligible(&self, g: &Group) -> bool {
+        !self.dismissed.contains(&g.key)
+            && self.latest(g).is_some_and(|(_, p)| p.position_secs >= 15.)
+    }
     fn latest<'a>(&'a self, g: &'a Group) -> Option<(&'a Video, &'a PlaybackPosition)> {
         g.files
             .iter()
@@ -1062,28 +1092,54 @@ impl ValorShellApp {
                         ui.spacing_mut().item_spacing = vec2(18., 14.);
                         for person in &info.cast {
                             let (area, _) =
-                                ui.allocate_exact_size(vec2(108., 140.), Sense::hover());
-                            let c = area.center_top() + vec2(0., 46.);
+                                ui.allocate_exact_size(vec2(122., 164.), Sense::hover());
+                            if !ui.is_rect_visible(area) {
+                                continue;
+                            }
+                            let c = area.center_top() + vec2(0., 48.);
                             let p = ui.painter();
-                            p.circle_filled(c, 46., TILE);
-                            p.circle_stroke(
-                                c,
-                                45.5,
-                                Stroke::new(1., Color32::from_white_alpha(22)),
+                            if let Some(photo) =
+                                self.art
+                                    .load(ui.ctx(), "w185", person.profile_path.as_deref())
+                            {
+                                let uv = Rect::from_min_size(
+                                    pos2(0., 0.08),
+                                    vec2(1., (photo.size_vec2().x / photo.size_vec2().y).min(0.92)),
+                                );
+                                p.add(
+                                    egui::epaint::RectShape::filled(
+                                        Rect::from_center_size(c, vec2(96., 96.)),
+                                        48,
+                                        WHITE,
+                                    )
+                                    .with_texture(photo.id(), uv),
+                                );
+                            } else {
+                                p.circle_filled(c, 48., TILE);
+                                let initials: String = person
+                                    .name
+                                    .split_whitespace()
+                                    .filter_map(|word| word.chars().next())
+                                    .take(2)
+                                    .collect();
+                                p.text(c, Align2::CENTER_CENTER, initials, semi(24.), SOFT);
+                            }
+                            let name = wrapped(p, &person.name, medium(13.), WHITE, 120., 2);
+                            let y = area.top() + 104.;
+                            let role = wrapped(
+                                p,
+                                &person.character,
+                                FontId::proportional(12.),
+                                SOFT,
+                                120.,
+                                1,
                             );
-                            let initials: String = person
-                                .split_whitespace()
-                                .filter_map(|word| word.chars().next())
-                                .take(2)
-                                .collect();
-                            p.text(c, Align2::CENTER_CENTER, initials, semi(24.), SOFT);
-                            let name =
-                                wrapped(p, person, FontId::proportional(12.5), WHITE, 108., 2);
                             p.galley(
-                                pos2(area.center().x - name.size().x * 0.5, area.top() + 102.),
-                                name,
-                                WHITE,
+                                pos2(c.x - role.size().x / 2., y + name.size().y + 3.),
+                                role,
+                                SOFT,
                             );
+                            p.galley(pos2(c.x - name.size().x / 2., y), name, WHITE);
                         }
                     });
                 }
@@ -1422,6 +1478,7 @@ mod layout_tests {
             .unwrap();
         app.prefs.interval = 15;
         app.save_prefs(&ctx);
+        app.dismiss(&app.groups[0].key.clone(), true);
         app.on_exit(None);
         drop(app);
         let mut reopened = ValorShellApp::new_at(ctx, tmp.path().to_owned(), false).unwrap();
@@ -1431,6 +1488,12 @@ mod layout_tests {
         let (video, position) = reopened.latest(&groups[0]).unwrap();
         assert_eq!(video.item.fingerprint, fp);
         assert_eq!(position.position_secs, 81.25);
+        assert!(!reopened.eligible(&groups[0]));
+        reopened.dismiss(&groups[0].key, false);
+        assert!(reopened.eligible(&groups[0]));
+        reopened.positions.get_mut(&fp).unwrap().position_secs = 3.;
+        assert!(!reopened.eligible(&groups[0]));
+        assert!(reopened.latest(&groups[0]).is_some());
         reopened.on_exit(None);
     }
 }

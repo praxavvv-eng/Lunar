@@ -24,6 +24,71 @@ pub struct TmdbEpisodeDetail {
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Actor {
+    pub id: Option<u64>,
+    pub name: String,
+    pub character: String,
+    pub profile_path: Option<String>,
+}
+fn read_cast<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Actor>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Entry {
+        Legacy(String),
+        Current(Actor),
+    }
+    Ok(Vec::<Entry>::deserialize(d)?
+        .into_iter()
+        .map(|a| match a {
+            Entry::Legacy(name) => Actor {
+                name,
+                ..Default::default()
+            },
+            Entry::Current(actor) => actor,
+        })
+        .collect())
+}
+fn certification(j: &Value, tv: bool) -> Option<String> {
+    let rows = j[if tv {
+        "content_ratings"
+    } else {
+        "release_dates"
+    }]["results"]
+        .as_array()?;
+    rows.iter()
+        .filter_map(|row| {
+            let region = row["iso_3166_1"].as_str()?.trim();
+            if region.is_empty() {
+                return None;
+            }
+            let rating = if tv {
+                row["rating"].as_str()?.trim()
+            } else {
+                row["release_dates"]
+                    .as_array()?
+                    .iter()
+                    .filter_map(|r| r["certification"].as_str())
+                    .map(str::trim)
+                    .find(|s| !s.is_empty())?
+            };
+            (!rating.is_empty()).then(|| {
+                (
+                    match region {
+                        "IN" => 0,
+                        "US" => 1,
+                        "GB" => 2,
+                        _ => 3,
+                    },
+                    format!("{rating} ({region})"),
+                )
+            })
+        })
+        .min_by_key(|p| p.0)
+        .map(|p| p.1)
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TmdbSeriesInfo {
     pub tmdb_id: u64,
     pub name: String,
@@ -36,8 +101,14 @@ pub struct TmdbSeriesInfo {
     pub total_episodes: u32,
     #[serde(default)]
     pub title_logo: Option<String>,
-    #[serde(default)]
-    pub cast: Vec<String>,
+    #[serde(default, deserialize_with = "read_cast")]
+    pub cast: Vec<Actor>,
+    pub schema: u8,
+    pub original: String,
+    pub date: String,
+    pub language: String,
+    pub countries: Vec<String>,
+    pub certification: Option<String>,
     #[serde(default)]
     pub runtime: Option<u32>,
     #[serde(default)]
@@ -107,6 +178,39 @@ fn details(kind: &str, title: &str, detail_json: &Value) -> Option<TmdbSeriesInf
             .unwrap_or(0) as u32,
 
         enriched: true,
+        schema: 2,
+        original: detail_json[if kind == "tv" {
+            "original_name"
+        } else {
+            "original_title"
+        }]
+        .as_str()
+        .unwrap_or_default()
+        .into(),
+        date: detail_json[if kind == "tv" {
+            "first_air_date"
+        } else {
+            "release_date"
+        }]
+        .as_str()
+        .unwrap_or_default()
+        .into(),
+        language: detail_json["original_language"]
+            .as_str()
+            .unwrap_or_default()
+            .to_uppercase(),
+        countries: detail_json["origin_country"]
+            .as_array()
+            .or_else(|| detail_json["production_countries"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|v| {
+                v.as_str()
+                    .or_else(|| v["iso_3166_1"].as_str())
+                    .map(str::to_owned)
+            })
+            .collect(),
+        certification: certification(detail_json, kind == "tv"),
         runtime: detail_json["runtime"]
             .as_u64()
             .or_else(|| detail_json["episode_run_time"][0].as_u64())
@@ -115,7 +219,17 @@ fn details(kind: &str, title: &str, detail_json: &Value) -> Option<TmdbSeriesInf
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|c| c["name"].as_str().map(str::to_owned))
+            .filter_map(|c| {
+                Some(Actor {
+                    id: c["id"].as_u64(),
+                    name: c["name"].as_str()?.to_owned(),
+                    character: c["character"].as_str().unwrap_or_default().into(),
+                    profile_path: c["profile_path"]
+                        .as_str()
+                        .filter(|s| s.starts_with('/') && s.len() > 1)
+                        .map(String::from),
+                })
+            })
             .take(7)
             .collect(),
         title_logo: detail_json["images"]["logos"]
@@ -254,7 +368,13 @@ impl Client {
             if (path.starts_with("tv/") || path.starts_with("movie/"))
                 && path.matches('/').count() == 1
             {
-                url.push_str("?append_to_response=credits,images&include_image_language=en,null");
+                url.push_str("?append_to_response=credits,images,");
+                url.push_str(if path.starts_with("tv/") {
+                    "content_ratings"
+                } else {
+                    "release_dates"
+                });
+                url.push_str("&include_image_language=en,null");
             }
             let key = self.token.len() == 32 && self.token.bytes().all(|b| b.is_ascii_hexdigit());
             if key {
@@ -409,15 +529,24 @@ fn resolve(
     let mut prior = previous.filter(|(m, _)| m.tmdb_id == id);
     let fresh = prior
         .as_ref()
-        .is_some_and(|(m, t)| m.enriched && now - *t < 7 * 86400 && !refresh);
+        .is_some_and(|(m, t)| m.enriched && m.schema >= 2 && now - *t < 7 * 86400 && !refresh);
     let mut changed = !fresh;
     let (mut info, at) = if fresh {
         prior.take().unwrap()
     } else {
         let value = get(&format!("{kind}/{id}"))?;
-        let m = details(kind, &g.title, &value)
+        let mut m = details(kind, &g.title, &value)
             .filter(|m| m.tmdb_id == id)
             .ok_or("Invalid TMDB title.")?;
+        if let Some((old, _)) = &prior {
+            if value["credits"]["cast"].as_array().is_none() && !old.cast.is_empty() {
+                m.cast.clone_from(&old.cast);
+                m.schema = old.schema;
+            }
+            if m.title_logo.is_none() {
+                m.title_logo.clone_from(&old.title_logo);
+            }
+        }
         (m, now)
     };
     if tv {
@@ -706,7 +835,20 @@ fn display_metadata_keeps_old_cache_readable() {
     let info=details("movie","A",&serde_json::json!({"id":1,"runtime":121,"credits":{"cast":[{"name":"Actor"}]},"images":{"logos":[{"iso_639_1":"en","file_path":"/mark.png"}]}})).unwrap();
     assert_eq!(info.runtime, Some(121));
     assert_eq!(info.title_logo.as_deref(), Some("/mark.png"));
-    assert_eq!(info.cast, ["Actor"]);
+    assert_eq!(info.cast[0].name, "Actor");
+    assert!(info.cast[0].profile_path.is_none());
+    let legacy: TmdbSeriesInfo =
+        serde_json::from_value(serde_json::json!({"cast":["Old"]})).unwrap();
+    assert_eq!(legacy.cast[0].name, "Old");
+    assert_eq!(legacy.schema, 0);
+    let full=details("tv","TV",&serde_json::json!({"id":3,"credits":{"cast":[{"name":"N","id":9,"character":"K","profile_path":"/p.jpg"}]},"content_ratings":{"results":[{"iso_3166_1":"US","rating":"TV-14"},{"iso_3166_1":"IN","rating":"UA"}]}})).unwrap();
+    let full: TmdbSeriesInfo =
+        serde_json::from_str(&serde_json::to_string(&full).unwrap()).unwrap();
+    assert_eq!(full.cast[0].id, Some(9));
+    assert_eq!(full.cast[0].profile_path.as_deref(), Some("/p.jpg"));
+    assert_eq!(full.cast[0].character, "K");
+    assert_eq!(full.certification.as_deref(), Some("UA (IN)"));
+    assert_eq!(certification(&serde_json::json!({"release_dates":{"results":[{"iso_3166_1":"US","release_dates":[{"certification":""},{"certification":"PG"}]}]}}),false).as_deref(),Some("PG (US)"));
     let mut old = serde_json::to_value(info).unwrap();
     for k in ["runtime", "cast", "title_logo", "enriched"] {
         old.as_object_mut().unwrap().remove(k);

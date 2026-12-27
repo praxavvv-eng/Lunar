@@ -13,6 +13,8 @@ pub(super) struct Controls {
     held: Option<(Instant, f64, bool)>,
     drag: Option<f64>,
     full: bool,
+    sampled: Option<(Instant, f64)>,
+    watched: f64,
     current: Option<PathBuf>,
     applied: bool,
     error: Option<String>,
@@ -572,6 +574,8 @@ impl ValorShellApp {
             self.play.feedback = None;
             self.play.held = None;
             self.play.current = s.path.clone();
+            self.play.watched = 0.;
+            self.play.sampled = None;
             self.play.click_due = None;
             self.play.applied = false;
             self.play.drag = None;
@@ -584,6 +588,28 @@ impl ValorShellApp {
             self.display_options(token);
             let speed = self.play.speed;
             self.command(Cmd::SetSpeed { token, speed });
+        }
+        // Count advancing playback only. Opening, pausing or jumping past the
+        // threshold must not reinstate a dismissed series.
+        if let Some(group) = &self.playing {
+            if self.dismissed.contains(&group.key) {
+                if s.state == State::Playing {
+                    if let Some((then, pos)) =
+                        self.play.sampled.replace((Instant::now(), s.position_secs))
+                    {
+                        let dt = then.elapsed().as_secs_f64();
+                        let delta = s.position_secs - pos;
+                        if delta > 0. && delta < dt * 4. + 0.5 {
+                            self.play.watched += delta.min(dt * 2. + 0.05);
+                        }
+                    }
+                    if self.play.watched >= 12. {
+                        self.dismiss(&group.key.clone(), false);
+                    }
+                } else {
+                    self.play.sampled = None;
+                }
+            }
         }
         self.restore(&s);
         if self

@@ -332,6 +332,7 @@ pub enum Request {
     Find(Group, String),
     Choose(Group, u64),
     Refresh(Group),
+    Season(String, u64, u32),
 }
 pub enum Update {
     Info(String, Arc<TmdbSeriesInfo>),
@@ -615,6 +616,25 @@ pub fn worker(db: Arc<Database>, ctx: egui::Context) -> (Sender<Request>, Receiv
                     ctx.request_repaint();
                     list.reverse();
                     pending = list;
+                    continue;
+                }
+                Some(Request::Season(key, id, sn)) => {
+                    if let Some((mut m, at)) = cached(&db, &key).filter(|(m, _)| m.tmdb_id == id) {
+                        if !m.episodes.contains_key(&sn) {
+                            if let Some(rows) = client
+                                .get(&format!("tv/{id}/season/{sn}"))
+                                .ok()
+                                .and_then(|v| season_data(&v))
+                            {
+                                m.episodes.insert(sn, rows);
+                                if let Ok(data) = serde_json::to_string(&m) {
+                                    let _ = db.save_series_metadata_cache(&key, &data, at);
+                                }
+                                let _ = results.send(Update::Info(key, Arc::new(m)));
+                                ctx.request_repaint();
+                            }
+                        }
+                    }
                     continue;
                 }
                 Some(Request::Find(g, q)) => (g, None, Some(q), true),

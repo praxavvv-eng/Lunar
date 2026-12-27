@@ -186,8 +186,8 @@ pub fn pill(ui: &mut Ui, icon: &str, text: &str, primary: bool) -> Response {
         .layout_no_wrap(text.into(), f.clone(), WHITE)
         .size()
         .x
-        + if icon.is_empty() { 48. } else { 74. };
-    let width = if primary { width.max(132.) } else { width };
+        + if icon.is_empty() { 42. } else { 64. };
+    let width = if primary { width.max(126.) } else { width };
     let (rect, r) = ui.allocate_exact_size(vec2(width, 46.), Sense::click());
     let t = focus(ui, &r, rect, 23);
     let body = rect.expand2(vec2(2. * t, 1. * t));

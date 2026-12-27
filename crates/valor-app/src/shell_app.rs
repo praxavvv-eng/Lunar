@@ -474,6 +474,7 @@ use valor_player::{
 };
 use valor_ui::{texture_cache::LruTextureCache, *};
 mod home;
+mod mapping;
 mod playback;
 mod settings;
 mod window;
@@ -617,7 +618,7 @@ pub struct ValorShellApp {
     art: Art,
     lunar: egui::TextureHandle,
     logo: egui::TextureHandle,
-    map: Option<(String, u32, u32)>,
+    map: Option<mapping::Edit>,
     dismissed: HashSet<String>,
     positions: HashMap<String, PlaybackPosition>,
     player: PlayerService,
@@ -977,6 +978,7 @@ impl eframe::App for ValorShellApp {
             self.chrome(ui);
             return;
         }
+        let mapping_open = self.map.is_some();
         let bounds = ui.max_rect();
         ui.painter().rect_filled(bounds, 0, INK);
         let now = ui.input(|i| i.time);
@@ -1036,7 +1038,8 @@ impl eframe::App for ValorShellApp {
                     .id_salt("detail-back")
                     .max_rect(Rect::from_min_size(at, vec2(42., 42.))),
             );
-            let escape = self.map.is_none()
+            let escape = !mapping_open
+                && self.map.is_none()
                 && ui.input(|i| i.key_pressed(Key::Escape))
                 && !egui::Popup::is_any_open(ui.ctx())
                 && !ui.ctx().egui_wants_keyboard_input();
@@ -1218,6 +1221,7 @@ impl ValorShellApp {
                         }
                     });
                 }
+                mapping::about(ui, g, &info);
                 ui.add_space(24.);
             });
     }
@@ -1419,7 +1423,11 @@ impl ValorShellApp {
                 Rect::from_min_size(slot.right_bottom() + vec2(-32., 14.), vec2(32., 40.)),
             ));
             if tool(&mut menu, icon::ELLIPSIS, "Map episode", 30.).clicked() {
-                self.map = Some((fp.clone(), self.season.unwrap_or(1), v.name.ep.unwrap_or(1)));
+                self.map = Some(mapping::Edit::new(
+                    fp,
+                    self.season.unwrap_or(1),
+                    v.name.ep.unwrap_or(1),
+                ));
             }
             if v.available
                 && hit
@@ -1429,45 +1437,7 @@ impl ValorShellApp {
                 self.start(g, fp, resume);
             }
         }
-        if let Some((fp, mut sn, mut en)) = self.map.clone() {
-            egui::Window::new("Map episode")
-                .collapsible(false)
-                .resizable(false)
-                .anchor(Align2::CENTER_CENTER, vec2(0., 0.))
-                .show(ui.ctx(), |ui| {
-                    if let Some(file) = g.files.iter().find(|v| v.item.fingerprint == fp) {
-                        small(
-                            ui,
-                            Path::new(&file.item.file_path)
-                                .file_name()
-                                .unwrap_or_default()
-                                .to_string_lossy(),
-                        );
-                    }
-                    ui.horizontal(|ui| {
-                        ui.label("Season");
-                        ui.add(egui::DragValue::new(&mut sn).range(0..=999));
-                        ui.label("Episode");
-                        ui.add(egui::DragValue::new(&mut en).range(1..=9999));
-                    });
-                    self.map = Some((fp.clone(), sn, en));
-                    ui.horizontal(|ui| {
-                        if primary(ui, "Save mapping").clicked()
-                            && self
-                                .db
-                                .set_kv(&format!("episode/{fp}"), &format!("[{sn},{en}]"))
-                                .is_ok()
-                        {
-                            self.season = Some(sn);
-                            self.map = None;
-                            self.refresh();
-                        }
-                        if ui.button("Cancel").clicked() {
-                            self.map = None;
-                        }
-                    });
-                });
-        }
+        self.mapping(ui, g, info);
     }
 }
 
@@ -1530,12 +1500,20 @@ mod layout_tests {
                 if page == 7 {
                     app.page = 4;
                     app.open(&app.groups[0].clone());
+                    if w == 680. {
+                        app.map = Some(mapping::Edit::new(
+                            &app.groups[0].files[0].item.fingerprint,
+                            0,
+                            1,
+                        ));
+                    }
                 }
                 let input = egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(w, h))),
                     ..Default::default()
                 };
                 let out = ctx.run_ui(input, |ui| app.ui(ui, &mut frame));
+                app.map = None;
                 let primitives = ctx.tessellate(out.shapes, out.pixels_per_point);
                 assert!(!primitives.is_empty());
                 assert!(primitives.iter().all(|p| p.clip_rect.is_finite()));

@@ -1,4 +1,6 @@
-# 2.2.0 (local, unpublished)
+# 2.2.0 Claude edition — supplied build notes
+
+The following results came with the source patch. See PROGRESS.md for the separate release checks.
 
 - 14 valor-app tests passed on a Linux development build; clippy passed for x86_64-pc-windows-gnu (deprecation warnings only).
 - Screens checked on Linux with a demo library: four navigation styles, Continue Watching removal, cast, About, mapping dialog, settings, player controls, window controls, 760x600 window.

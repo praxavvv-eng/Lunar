@@ -2,13 +2,13 @@
 
 Lunar 2.2 is a local movie and series player for Windows x64, based on [Valor v1.1.0](https://github.com/harsheye/valor/tree/b74fb58be82c15fbc25127cddcc927be4bc51acf). Lunar bundles Inter and Lucide. The original MIT license and copyright are in LICENSE. Component licenses accompany the executable.
 
-Version 2.2.0 changes are listed in RELEASE_NOTES.md. The last published downloads are on the [v2.1.0 release](https://github.com/praxavvv-eng/Lunar/releases/tag/v2.1.0).
+[Download the Claude edition for Windows x64](https://github.com/praxavvv-eng/Lunar/releases/download/v2.2.0-claude.1/Lunar-Claude-Portable-x64.zip) · [Release notes and checksums](https://github.com/praxavvv-eng/Lunar/releases/tag/v2.2.0-claude.1)
+
+This branch tracks the supplied Claude edition. The previous 2.2.0 on main is a separate build.
 
 ## Start watching
 
-Run Lunar-Setup.exe to install for your Windows account, or extract the entire portable ZIP into a folder and run Lunar.exe. Keep libmpv-2.dll and vulkan-1.dll beside it. The Windows x64 build links the Microsoft C runtime statically. Both packages use the same per-user library. These builds are unsigned. Windows may show an unfamiliar publisher warning.
-
-Close Lunar before upgrading. Lunar-Setup.exe updates a standard Personal Cinema or Lunar installation. Lunar-Redesign-Setup.exe installs or updates a separate shortcut under %LOCALAPPDATA%\Programs\Lunar Redesign. Choose this if you already use the Redesign installer. All editions share the library, history, matches, settings and saved credential. Run one at a time.
+Close Lunar, extract the entire portable ZIP into a new folder and open Lunar.exe. Keep both runtime DLLs beside it. Run only one edition at a time.
 
 Open Settings > Library and choose a separate local root for each category you use. Keep one series per folder. Either of these layouts works.
 

@@ -1,13 +1,13 @@
-# Lunar 2.1.0 for Windows x64
+# Lunar 2.2.0
 
-This release brings the redesigned library and video player into the main Lunar source tree. The library uses floating navigation, cross-fading artwork, revised details and Inter typography. The player adds fading controls, centered playback actions, a revised timeline and a next-episode prompt.
+- Cast photos and character names. Older cached details refresh on their own; matches are kept.
+- Remove titles from Continue Watching. Titles need 30 seconds of progress to appear there, and return after 20 seconds of new viewing.
+- Borderless full screen at startup. Minimize, window mode and close appear when the pointer touches the top edge (F10 pins them, F11 switches mode, Alt+F4 closes).
+- Four navigation styles and an optional translucent glass appearance (no live blur).
+- Artwork-only posters, sharper artwork (Standard or High), refined hero, new episode mapping dialog, About section with age rating where TMDB lists one.
+- Playback opens in full screen (optional).
+- New crescent logo and icons.
 
-## Choose one download
+## Not verified
 
-- [Lunar-Redesign-Setup.exe](https://github.com/praxavvv-eng/Lunar/releases/download/v2.1.0/Lunar-Redesign-Setup.exe) is the original 2.1.0 Redesign installer, preserved byte for byte. Use it if your existing shortcut is **Lunar Redesign**. It installs alongside standard Lunar.
-- [Lunar-Setup.exe](https://github.com/praxavvv-eng/Lunar/releases/download/v2.1.0/Lunar-Setup.exe) is the standard installer built from this tag by GitHub Actions. It updates an existing standard Lunar or Personal Cinema installation.
-- [Lunar-Portable-x64.zip](https://github.com/praxavvv-eng/Lunar/releases/download/v2.1.0/Lunar-Portable-x64.zip) contains the GitHub Actions build and both runtime DLLs. Extract the complete ZIP before running Lunar.exe.
-
-Close Lunar before installing. The editions share the same local library, watch history, settings and TMDB credential. Run one edition at a time. These packages are unsigned. SHA256SUMS.txt lists the three download hashes.
-
-See Test-Results.md for the distinction between the original installer and the Windows CI builds. The prior [v2.0.0 release](https://github.com/praxavvv-eng/Lunar/releases/tag/v2.0.0) remains available.
+Built with the GNU toolchain on Linux and not run on Windows. Full screen, window dragging and resizing, multiple monitors, DPI scaling, TMDB downloads and the installers need checking on a Windows PC.

@@ -476,6 +476,7 @@ use valor_ui::{texture_cache::LruTextureCache, *};
 mod home;
 mod playback;
 mod settings;
+mod window;
 const PAGES: [&str; 7] = [
     "Home",
     "Search",
@@ -493,9 +494,11 @@ struct Art {
     rx: Receiver<(String, bool)>,
     waiting: HashSet<String>,
     ready: HashSet<String>,
-    failed: HashMap<String, Instant>,
+    failed: HashMap<String, (Instant, u32)>,
+    on_disk: HashMap<String, bool>,
 }
 impl Art {
+    /// Returns the requested variant, or an already cached smaller one while it loads.
     fn load(
         &mut self,
         ctx: &egui::Context,
@@ -505,24 +508,97 @@ impl Art {
         let name = path?.trim_start_matches('/');
         let key = format!("{size}_{name}");
         if self.ready.contains(&key) {
-            return self
+            if let Some(t) = self
                 .cache
                 .get_or_request(ctx, &key, Some(&self.dir.join(&key)))
-                .cloned();
-        }
-        if !self.waiting.contains(&key)
-            && self
-                .failed
-                .get(&key)
-                .is_none_or(|t| t.elapsed().as_secs() > 45)
+            {
+                return Some(t.clone());
+            }
+        } else if !self.waiting.contains(&key)
+            && self.failed.get(&key).is_none_or(|(at, tries)| {
+                // Missing artwork backs off instead of being requested forever.
+                at.elapsed().as_secs()
+                    > 45u64
+                        .saturating_mul(4u64.saturating_pow(tries - 1))
+                        .min(3600)
+            })
             && self.tx.try_send(key.clone()).is_ok()
         {
-            self.waiting.insert(key);
+            self.waiting.insert(key.clone());
+        }
+        for other in ["w1280", "w780", "w342", "w300", "w185"] {
+            let fallback = format!("{other}_{name}");
+            if fallback == key {
+                continue;
+            }
+            let dir = &self.dir;
+            if *self
+                .on_disk
+                .entry(fallback.clone())
+                .or_insert_with(|| dir.join(&fallback).is_file())
+            {
+                return self
+                    .cache
+                    .get_or_request(ctx, &fallback, Some(&self.dir.join(&fallback)))
+                    .cloned();
+            }
         }
         None
     }
 }
+#[derive(Clone, Copy)]
+enum Kind {
+    Poster,
+    Card,
+    Still,
+    Profile,
+}
+impl ValorShellApp {
+    /// TMDB variant matched to the pixels the artwork will actually cover.
+    fn art_size(&self, ui: &Ui, kind: Kind, width: f32) -> &'static str {
+        let px = width * ui.ctx().pixels_per_point();
+        let high = self.prefs.art_high;
+        match kind {
+            Kind::Poster if high && px > 500. => "w780",
+            Kind::Poster if high && px > 342. => "w500",
+            Kind::Poster => "w342",
+            Kind::Card if high && px > 780. => "w1280",
+            Kind::Card => "w780",
+            Kind::Still if high && px > 320. => "original-780",
+            Kind::Still => "w300",
+            Kind::Profile if high && px > 185. => "h632-360",
+            Kind::Profile => "w185",
+        }
+    }
+    fn backdrop_size(&self, ui: &Ui) -> &'static str {
+        let px = ui.ctx().content_rect().width() * ui.ctx().pixels_per_point();
+        if self.prefs.art_high && px > 1400. {
+            "original-2560"
+        } else {
+            "w1280"
+        }
+    }
+    fn dismiss(&mut self, key: &str) {
+        self.hidden.insert(key.to_owned());
+        self.save_hidden();
+    }
+    fn unhide(&mut self, key: &str) {
+        if self.hidden.remove(key) {
+            self.save_hidden();
+        }
+    }
+    fn save_hidden(&mut self) {
+        let data = serde_json::to_string(&self.hidden).unwrap_or_default();
+        if self.db.set_kv("lunar/cw-hidden", &data).is_err() {
+            self.note = "Could not save Continue Watching.".into();
+        }
+        self.shelves.dirty = true;
+    }
+}
 pub struct ValorShellApp {
+    screen: window::Screen,
+    hidden: HashSet<String>,
+    seasons_asked: HashSet<(String, u32)>,
     prefs: settings::Preferences,
     settings_tab: usize,
     has_key: bool,
@@ -592,6 +668,7 @@ impl ValorShellApp {
             waiting: Default::default(),
             ready: Default::default(),
             failed: Default::default(),
+            on_disk: Default::default(),
         };
         let repaint = ctx.clone();
         let player = PlayerService::with_frame_notifications(move || repaint.request_repaint());
@@ -605,12 +682,20 @@ impl ValorShellApp {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         apply(&ctx, prefs.color());
+        GLASS.store(prefs.glass, std::sync::atomic::Ordering::Relaxed);
+        let hidden = db
+            .get_kv("lunar/cw-hidden")?
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
         let saved = if native {
             credentials::read()
         } else {
             String::new()
         };
         Ok(Self {
+            screen: window::Screen::new(native),
+            hidden,
+            seasons_asked: Default::default(),
             prefs,
             settings_tab: 1,
             has_key: !saved.is_empty(),
@@ -687,9 +772,11 @@ impl ValorShellApp {
         while let Ok((key, ok)) = self.art.rx.try_recv() {
             self.art.waiting.remove(&key);
             if ok {
+                self.art.on_disk.insert(key.clone(), true);
                 self.art.ready.insert(key);
             } else {
-                self.art.failed.insert(key, Instant::now());
+                let tries = self.art.failed.get(&key).map_or(0, |f| f.1);
+                self.art.failed.insert(key, (Instant::now(), tries + 1));
             }
         }
     }
@@ -815,7 +902,7 @@ impl ValorShellApp {
         let w = ui.available_width();
         let cols = ((w + 22.) / 214.).floor().max(2.) as usize;
         let cw = ((w + 22.) / cols as f32 - 22.).floor();
-        let rh = (cw * 1.5).round() + 86.;
+        let rh = (cw * 1.5).round() + 24.;
         let (all, _) =
             ui.allocate_exact_size(vec2(w, n.div_ceil(cols) as f32 * rh), Sense::hover());
         let start = ((ui.clip_rect().top() - all.top()) / rh).floor().max(0.) as usize * cols;
@@ -873,11 +960,14 @@ fn episode_number(v: &Video, m: Option<&TmdbSeriesInfo>) -> String {
 impl eframe::App for ValorShellApp {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.drain();
+        self.present(ui.ctx());
         if self.playing.is_some() {
             self.player_page(ui);
+            self.window_controls(ui.ctx());
             return;
         }
-        let bounds = ui.max_rect();
+        let bounds = self.visible_rect(ui);
+        let mapping = self.map.is_some();
         ui.painter().rect_filled(bounds, 0, INK);
         let now = ui.input(|i| i.time);
         if self.view.0 != self.page || self.view.1 != self.detail {
@@ -915,7 +1005,7 @@ impl eframe::App for ValorShellApp {
                 ui.add_space(48.);
             })
             .state
-            .offset()
+            .clamped_offset()
             .y;
         // Details swap the tab bar for a back button that stays put while scrolling.
         if self.detail.is_some() && self.page != 6 {
@@ -942,7 +1032,7 @@ impl eframe::App for ValorShellApp {
             if orb(&mut back, icon::ARROW_LEFT, "Back to library  Esc", 42.).clicked() {
                 self.detail = None;
                 self.map = None;
-            } else if escape && self.map.take().is_none() {
+            } else if escape && !mapping {
                 self.detail = None;
             }
         } else {
@@ -959,6 +1049,7 @@ impl eframe::App for ValorShellApp {
             );
             self.nav(ui, bounds);
         }
+        self.window_controls(ui.ctx());
     }
     fn on_exit(&mut self, _: Option<&egui_glow::glow::Context>) {
         self.checkpoint();
@@ -1058,37 +1149,353 @@ impl ValorShellApp {
                     ui.add_space(22.);
                     ui.label(RichText::new("Cast").font(semi(20.)));
                     ui.add_space(10.);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(18., 14.);
-                        for person in &info.cast {
-                            let (area, _) =
-                                ui.allocate_exact_size(vec2(108., 140.), Sense::hover());
-                            let c = area.center_top() + vec2(0., 46.);
-                            let p = ui.painter();
-                            p.circle_filled(c, 46., TILE);
-                            p.circle_stroke(
-                                c,
-                                45.5,
-                                Stroke::new(1., Color32::from_white_alpha(22)),
-                            );
-                            let initials: String = person
-                                .split_whitespace()
-                                .filter_map(|word| word.chars().next())
-                                .take(2)
-                                .collect();
-                            p.text(c, Align2::CENTER_CENTER, initials, semi(24.), SOFT);
-                            let name =
-                                wrapped(p, person, FontId::proportional(12.5), WHITE, 108., 2);
-                            p.galley(
-                                pos2(area.center().x - name.size().x * 0.5, area.top() + 102.),
-                                name,
-                                WHITE,
-                            );
-                        }
-                    });
+                    self.cast(ui, &info);
                 }
+                self.about(ui, g, &info);
                 ui.add_space(24.);
             });
+    }
+    fn cast(&mut self, ui: &mut Ui, info: &TmdbSeriesInfo) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(18., 16.);
+            for person in &info.cast {
+                let (area, hit) = ui.allocate_exact_size(vec2(112., 162.), Sense::hover());
+                if !ui.is_rect_visible(area) {
+                    continue;
+                }
+                let face =
+                    Rect::from_center_size(area.center_top() + vec2(0., 50.), vec2(100., 100.));
+                let size = self.art_size(ui, Kind::Profile, face.width());
+                let photo = self
+                    .art
+                    .load(ui.ctx(), size, person.profile_path.as_deref());
+                let p = ui.painter();
+                p.circle_filled(face.center(), 50., TILE);
+                if let Some(t) = photo {
+                    picture_anchored(p, face, &t, 50, Color32::WHITE, 0.25);
+                } else {
+                    let initials: String = person
+                        .name
+                        .split_whitespace()
+                        .filter_map(|word| word.chars().next())
+                        .take(2)
+                        .collect();
+                    p.text(
+                        face.center(),
+                        Align2::CENTER_CENTER,
+                        initials,
+                        semi(25.),
+                        SOFT,
+                    );
+                }
+                p.circle_stroke(
+                    face.center(),
+                    49.5,
+                    Stroke::new(1., Color32::from_white_alpha(28)),
+                );
+                let name = wrapped(p, &person.name, medium(12.5), WHITE, 112., 2);
+                let top = face.bottom() + 9.;
+                let below = top + name.size().y + 2.;
+                p.galley(
+                    pos2(area.center().x - name.size().x * 0.5, top),
+                    name,
+                    WHITE,
+                );
+                if let Some(role) = &person.character {
+                    let role = wrapped(p, role, FontId::proportional(11.5), SOFT, 112., 1);
+                    p.galley(
+                        pos2(area.center().x - role.size().x * 0.5, below),
+                        role,
+                        SOFT,
+                    );
+                    hit.on_hover_text(format!(
+                        "{} as {}",
+                        person.name,
+                        person.character.as_deref().unwrap_or_default()
+                    ));
+                }
+            }
+        });
+    }
+    fn about(&mut self, ui: &mut Ui, g: &Group, info: &TmdbSeriesInfo) {
+        let tv = g.cat != 0;
+        let title = if info.name.is_empty() {
+            &g.title
+        } else {
+            &info.name
+        };
+        let mut rows: Vec<(&str, String)> = vec![("Title", title.clone())];
+        if !info.original_title.is_empty() && &info.original_title != title {
+            rows.push(("Original title", info.original_title.clone()));
+        }
+        if !info.release_date.is_empty() {
+            rows.push((
+                if tv { "First aired" } else { "Released" },
+                long_date(&info.release_date),
+            ));
+        }
+        if !info.genres.is_empty() {
+            rows.push(("Genres", info.genres.join(", ")));
+        }
+        if info.tmdb_id > 0 {
+            rows.push((
+                "Age rating",
+                match &info.certification {
+                    Some((rating, region)) => format!("{rating}  ({})", region_name(region)),
+                    None => "Not listed on TMDB".into(),
+                },
+            ));
+        }
+        if info.vote_average > 0. {
+            rows.push(("TMDB score", format!("{:.1} out of 10", info.vote_average)));
+        }
+        if let Some(minutes) = info.runtime.filter(|m| *m > 0) {
+            rows.push((
+                if tv { "Episode length" } else { "Runtime" },
+                if minutes >= 60 {
+                    format!("{} hr {} min", minutes / 60, minutes % 60)
+                } else {
+                    format!("{minutes} min")
+                },
+            ));
+        }
+        if !info.original_language.is_empty() {
+            rows.push(("Original language", language_name(&info.original_language)));
+        }
+        if !info.countries.is_empty() {
+            rows.push(("Country", info.countries.join(", ")));
+        }
+        if tv {
+            if info.total_seasons > 0 {
+                rows.push(("Seasons on TMDB", info.total_seasons.to_string()));
+            }
+            if info.total_episodes > 0 {
+                rows.push(("Episodes on TMDB", info.total_episodes.to_string()));
+            }
+            rows.push((
+                "In your library",
+                format!(
+                    "{} episode files",
+                    g.files.iter().filter(|v| v.available).count()
+                ),
+            ));
+        }
+        ui.add_space(26.);
+        ui.label(RichText::new("About").font(semi(20.)));
+        ui.add_space(8.);
+        let width = ui.available_width().min(1100.);
+        let columns = if width > 720. { 2 } else { 1 };
+        let cell = (width - (columns - 1) as f32 * 40.) / columns as f32;
+        for pair in rows.chunks(columns) {
+            let (line, _) = ui.allocate_exact_size(vec2(width, 30.), Sense::hover());
+            for (i, (key, value)) in pair.iter().enumerate() {
+                let left = line.left() + i as f32 * (cell + 40.);
+                ui.painter().text(
+                    pos2(left, line.center().y),
+                    Align2::LEFT_CENTER,
+                    *key,
+                    FontId::proportional(13.),
+                    SOFT,
+                );
+                let value = wrapped(ui.painter(), value, medium(13.5), WHITE, cell - 160., 1);
+                ui.painter().galley(
+                    pos2(left + 156., line.center().y - value.size().y * 0.5),
+                    value,
+                    WHITE,
+                );
+            }
+        }
+    }
+    fn mapping(&mut self, ctx: &egui::Context, g: &Arc<Group>, info: &TmdbSeriesInfo) {
+        let Some((fp, mut sn, mut en)) = self.map.clone() else {
+            return;
+        };
+        let Some(file) = g.files.iter().find(|v| v.item.fingerprint == fp) else {
+            self.map = None;
+            return;
+        };
+        let mut seasons: Vec<u32> = info.seasons.keys().copied().collect();
+        seasons.extend(g.files.iter().filter_map(|v| info.season(v)));
+        seasons.extend([0, sn]);
+        seasons.sort_unstable();
+        seasons.dedup();
+        let known = info.episodes.get(&sn);
+        if known.is_none()
+            && info.seasons.contains_key(&sn)
+            && self.seasons_asked.insert((g.key.clone(), sn))
+        {
+            let _ = self.send.send(Request::Season(g.clone(), sn));
+        }
+        let mut save = false;
+        let mut cancel = false;
+        let modal = egui::Modal::new(egui::Id::unique("map-episode"))
+            .backdrop_color(Color32::from_black_alpha(170))
+            .frame(
+                Frame::new()
+                    .fill(if GLASS.load(std::sync::atomic::Ordering::Relaxed) {
+                        Color32::from_rgba_unmultiplied(40, 42, 50, 228)
+                    } else {
+                        Color32::from_rgb(28, 28, 31)
+                    })
+                    .stroke(Stroke::new(1., Color32::from_white_alpha(30)))
+                    .corner_radius(20)
+                    .inner_margin(24),
+            )
+            .show(ctx, |ui| {
+                let screen = ui.ctx().content_rect().size();
+                ui.set_width((screen.x - 120.).min(520.));
+                ui.label(RichText::new("Map episode").font(bold(22.)));
+                let series = if info.name.is_empty() {
+                    &g.title
+                } else {
+                    &info.name
+                };
+                ui.label(RichText::new(series).font(medium(14.)));
+                let filename = Path::new(&file.item.file_path)
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy();
+                small(ui, filename);
+                small(
+                    ui,
+                    match (info.season(file), file.name.ep) {
+                        (Some(s), Some(e)) => format!("Currently season {s}, episode {e}"),
+                        _ => "Not mapped yet".to_owned(),
+                    },
+                );
+                ui.add_space(12.);
+                let names: Vec<_> = seasons
+                    .iter()
+                    .map(|n| {
+                        (
+                            *n,
+                            if *n == 0 {
+                                "Specials".to_owned()
+                            } else {
+                                format!("Season {n}")
+                            },
+                        )
+                    })
+                    .collect();
+                let choices: Vec<_> = names.iter().map(|(n, t)| (*n, t.as_str())).collect();
+                ui.horizontal_wrapped(|ui| {
+                    segmented(ui, &mut sn, &choices);
+                });
+                ui.add_space(10.);
+                if let Some(list) = info.episodes.get(&sn) {
+                    ScrollArea::vertical()
+                        .id_salt(("map-list", sn))
+                        .max_height((screen.y - 430.).clamp(120., 280.))
+                        .show(ui, |ui| {
+                            for (number, ep) in list {
+                                let (row, r) = ui.allocate_exact_size(
+                                    vec2(ui.available_width(), 50.),
+                                    Sense::click(),
+                                );
+                                let hot = focus(ui, &r, row, 10);
+                                if !ui.is_rect_visible(row) {
+                                    continue;
+                                }
+                                let on = en == *number;
+                                ui.painter().rect_filled(
+                                    row,
+                                    10,
+                                    Color32::from_white_alpha(if on {
+                                        34
+                                    } else {
+                                        (hot * 18.) as u8
+                                    }),
+                                );
+                                let thumb =
+                                    Rect::from_min_size(row.min + vec2(8., 5.), vec2(71., 40.));
+                                ui.painter().rect_filled(thumb, 6, TILE);
+                                if let Some(t) =
+                                    self.art.load(ui.ctx(), "w300", ep.still_path.as_deref())
+                                {
+                                    picture(ui.painter(), thumb, &t, 6);
+                                }
+                                let text = wrapped(
+                                    ui.painter(),
+                                    &format!("{number}.  {}", ep.title),
+                                    medium(13.5),
+                                    WHITE,
+                                    row.width() - 130.,
+                                    1,
+                                );
+                                ui.painter().galley(
+                                    pos2(thumb.right() + 12., row.center().y - text.size().y * 0.5),
+                                    text,
+                                    WHITE,
+                                );
+                                if on {
+                                    glyph(
+                                        ui.painter(),
+                                        row.right_center() - vec2(18., 0.),
+                                        icon::CHECK,
+                                        15.,
+                                        WHITE,
+                                    );
+                                }
+                                if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                    en = *number;
+                                }
+                            }
+                        });
+                }
+                ui.add_space(8.);
+                ui.horizontal(|ui| {
+                    ui.label("Episode number");
+                    ui.add(egui::DragValue::new(&mut en).range(1..=9999));
+                });
+                let count = info
+                    .episodes
+                    .get(&sn)
+                    .and_then(|list| list.keys().max().copied())
+                    .or_else(|| info.seasons.get(&sn).copied());
+                let taken = g.files.iter().find(|v| {
+                    v.item.fingerprint != fp && info.season(v) == Some(sn) && v.name.ep == Some(en)
+                });
+                let amber = Color32::from_rgb(240, 180, 90);
+                if count.is_some_and(|n| en > n) {
+                    ui.colored_label(
+                        amber,
+                        format!("TMDB lists {} episodes in this season.", count.unwrap_or(0)),
+                    );
+                }
+                if let Some(other) = taken {
+                    ui.colored_label(
+                        amber,
+                        format!(
+                            "Already used by {}",
+                            Path::new(&other.item.file_path)
+                                .file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                        ),
+                    );
+                }
+                ui.add_space(14.);
+                ui.horizontal(|ui| {
+                    save = pill(ui, "", "Save mapping", true).clicked();
+                    cancel = pill(ui, "", "Cancel", false).clicked();
+                });
+            });
+        self.map = Some((fp.clone(), sn, en));
+        if save {
+            if self
+                .db
+                .set_kv(&format!("episode/{fp}"), &format!("[{sn},{en}]"))
+                .is_ok()
+            {
+                self.season = Some(sn);
+                self.map = None;
+                self.refresh();
+            } else {
+                self.note = "Could not save the mapping.".into();
+            }
+        } else if cancel || modal.should_close() {
+            self.map = None;
+        }
     }
     fn episodes(&mut self, ui: &mut Ui, g: &Arc<Group>, info: &TmdbSeriesInfo) {
         ui.add_space(8.);
@@ -1174,12 +1581,14 @@ impl ValorShellApp {
             let t = focus(ui, &hit, cover, 12);
             let slot = cover;
             let cover = slot.expand2(slot.size() * 0.018 * t);
+            let still_size = self.art_size(ui, Kind::Still, cw);
             let p = ui.painter();
             p.rect_filled(cover, 12, TILE);
-            if let Some(tex) =
-                self.art
-                    .load(ui.ctx(), "w300", ep.and_then(|e| e.still_path.as_deref()))
-            {
+            if let Some(tex) = self.art.load(
+                ui.ctx(),
+                still_size,
+                ep.and_then(|e| e.still_path.as_deref()),
+            ) {
                 picture(p, cover, &tex, 12);
             } else {
                 fade(
@@ -1295,52 +1704,64 @@ impl ValorShellApp {
                 self.start(g, fp, resume);
             }
         }
-        if let Some((fp, mut sn, mut en)) = self.map.clone() {
-            egui::Window::new("Map episode")
-                .collapsible(false)
-                .resizable(false)
-                .anchor(Align2::CENTER_CENTER, vec2(0., 0.))
-                .show(ui.ctx(), |ui| {
-                    if let Some(file) = g.files.iter().find(|v| v.item.fingerprint == fp) {
-                        small(
-                            ui,
-                            Path::new(&file.item.file_path)
-                                .file_name()
-                                .unwrap_or_default()
-                                .to_string_lossy(),
-                        );
-                    }
-                    ui.horizontal(|ui| {
-                        ui.label("Season");
-                        ui.add(egui::DragValue::new(&mut sn).range(0..=999));
-                        ui.label("Episode");
-                        ui.add(egui::DragValue::new(&mut en).range(1..=9999));
-                    });
-                    self.map = Some((fp.clone(), sn, en));
-                    ui.horizontal(|ui| {
-                        if primary(ui, "Save mapping").clicked()
-                            && self
-                                .db
-                                .set_kv(&format!("episode/{fp}"), &format!("[{sn},{en}]"))
-                                .is_ok()
-                        {
-                            self.season = Some(sn);
-                            self.map = None;
-                            self.refresh();
-                        }
-                        if ui.button("Cancel").clicked() {
-                            self.map = None;
-                        }
-                    });
-                });
-        }
+        self.mapping(ui.ctx(), g, info);
     }
+}
+fn long_date(date: &str) -> String {
+    chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
+        .map(|d| d.format("%-d %B %Y").to_string())
+        .unwrap_or_else(|_| date.to_owned())
+}
+fn region_name(code: &str) -> &str {
+    match code {
+        "IN" => "India",
+        "US" => "United States rating",
+        "GB" => "United Kingdom rating",
+        other => other,
+    }
+}
+fn language_name(code: &str) -> String {
+    match code {
+        "en" => "English",
+        "hi" => "Hindi",
+        "ko" => "Korean",
+        "ja" => "Japanese",
+        "zh" | "cn" => "Chinese",
+        "es" => "Spanish",
+        "fr" => "French",
+        "de" => "German",
+        "ta" => "Tamil",
+        "te" => "Telugu",
+        "ml" => "Malayalam",
+        "th" => "Thai",
+        "tr" => "Turkish",
+        other => return other.to_uppercase(),
+    }
+    .to_owned()
 }
 
 #[cfg(test)]
 mod layout_tests {
     use super::*;
     use eframe::App;
+    #[test]
+    fn removed_shelf_titles_stay_removed_after_restart() {
+        let ctx = egui::Context::default();
+        configure(&ctx);
+        let tmp = tempfile::tempdir().unwrap();
+        let open = || ValorShellApp::new_at(ctx.clone(), tmp.path().to_owned(), false).unwrap();
+        let mut app = open();
+        app.dismiss("series:1:show");
+        app.prefs.nav_style = 2;
+        app.save_prefs(&ctx);
+        drop(app);
+        let mut app = open();
+        assert!(app.hidden.contains("series:1:show"));
+        assert_eq!(app.prefs.nav_style, 2, "appearance choices persist");
+        app.unhide("series:1:show");
+        drop(app);
+        assert!(open().hidden.is_empty());
+    }
     #[test]
     fn library_detail_settings_resize_and_dpi() {
         let ctx = egui::Context::default();

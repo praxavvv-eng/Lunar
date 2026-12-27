@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Controls {
+    started: Option<Instant>,
     feedback: Option<(Instant, String)>,
     burst: Option<(Instant, f64, i32)>,
     speed: f64,
@@ -12,7 +13,6 @@ pub(super) struct Controls {
     last_saved: Option<Instant>,
     held: Option<(Instant, f64, bool)>,
     drag: Option<f64>,
-    full: bool,
     current: Option<PathBuf>,
     applied: bool,
     error: Option<String>,
@@ -33,7 +33,11 @@ fn flyout(ui: &mut Ui, code: &str, title: &str, size: f32, width: f32, body: imp
         .width(width)
         .frame(
             Frame::new()
-                .fill(Color32::from_rgba_unmultiplied(30, 30, 33, 247))
+                .fill(if GLASS.load(std::sync::atomic::Ordering::Relaxed) {
+                    Color32::from_rgba_unmultiplied(40, 42, 50, 212)
+                } else {
+                    Color32::from_rgba_unmultiplied(30, 30, 33, 247)
+                })
                 .corner_radius(22)
                 .inner_margin(10)
                 .stroke(Stroke::new(1., Color32::from_white_alpha(28)))
@@ -186,6 +190,11 @@ impl ValorShellApp {
             .collect();
         self.playing = Some(g.clone());
         self.play = Controls::default();
+        self.play.started = Some(Instant::now());
+        self.screen.before_play.get_or_insert(self.screen.full);
+        if self.prefs.play_fullscreen {
+            self.screen.request = Some(true);
+        }
         self.play.previous_token = Some(self.player.snapshot().read().token);
         *self.startup.lock() = FirstFrame {
             start: Some(start),
@@ -256,6 +265,17 @@ impl ValorShellApp {
             completed: done,
             updated_at: chrono::Utc::now(),
         };
+        // Twenty seconds of real viewing brings a removed title back to the shelf.
+        let genuine = !done
+            && self
+                .play
+                .started
+                .is_some_and(|t| t.elapsed() >= Duration::from_secs(20));
+        if let Some(key) = self.playing.as_ref().map(|g| g.key.clone()) {
+            if genuine {
+                self.unhide(&key);
+            }
+        }
         if self.db.save_playback_position(&p).is_ok() {
             self.shelves.dirty = true;
             self.positions.insert(p.fingerprint.clone(), p);
@@ -318,30 +338,17 @@ impl ValorShellApp {
         }
     }
     fn full(&mut self, ctx: &egui::Context) {
-        self.play.full = !self.play.full;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.play.full));
-        // A monitor-sized WGL window can switch to direct presentation, leaving
-        // the previous window image frozen on some Windows display drivers.
-        // Keep native borderless positioning/restoration, but extend the client
-        // one physical row beyond the monitor to keep desktop composition.
-        #[cfg(windows)]
-        if self.play.full {
-            if let Some(size) = ctx.input(|i| i.viewport().monitor_size) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
-                    size + vec2(0., 1. / ctx.pixels_per_point()),
-                ));
-            }
-        }
-        ctx.request_repaint();
+        self.set_fullscreen(ctx, !self.screen.full);
     }
     fn leave(&mut self, ctx: &egui::Context) {
         self.checkpoint();
         let token = self.player.snapshot().read().token;
         self.release_hold(token, false);
         self.command(Cmd::Stop { token });
-        if self.play.full {
-            self.full(ctx);
+        if let Some(before) = self.screen.before_play.take() {
+            self.set_fullscreen(ctx, before);
         }
+        self.screen.request = None;
         self.playing = None;
         self.play = Controls::default();
         ctx.request_repaint();
@@ -418,7 +425,8 @@ impl ValorShellApp {
         })
         };
         if key(Key::Escape) {
-            if self.play.full {
+            // Return to a window only if the library was windowed to begin with.
+            if self.screen.full && self.screen.before_play == Some(false) {
                 self.full(ctx)
             } else {
                 self.leave(ctx)
@@ -605,7 +613,7 @@ impl ValorShellApp {
         }
         let p = ui.painter().clone();
         p.rect_filled(ui.max_rect(), 0, Color32::BLACK);
-        let r = if self.play.full {
+        let r = if self.screen.full {
             // Keep the mpv target at exact display resolution, even on a
             // compositor surface with an extra row.
             let mut rect = ui.max_rect();
@@ -694,7 +702,17 @@ impl ValorShellApp {
         }
         if let Some((time, text)) = &self.play.feedback {
             if time.elapsed() < Duration::from_millis(800) || self.play.held.is_some_and(|v| v.2) {
-                let c = r.center_top() + vec2(0., r.height() * 0.17);
+                // Seeking speaks from the side it moves toward; the rest stays centred.
+                let side = if !text.ends_with('s') {
+                    0.
+                } else if text.starts_with('+') {
+                    0.27
+                } else if text.starts_with('-') {
+                    -0.27
+                } else {
+                    0.
+                };
+                let c = r.center_top() + vec2(r.width() * side, r.height() * 0.17);
                 let text = p.layout_no_wrap(text.clone(), semi(15.), WHITE);
                 let back = Rect::from_center_size(c, vec2((text.size().x + 44.).max(96.), 40.));
                 glass(&p, back, 20, 0.);
@@ -775,8 +793,14 @@ impl ValorShellApp {
 
         // Volume, top right.
         let slider = if wide { 120. } else { 80. };
+        // Step below the window controls while they are showing.
+        let controls_open = ctx
+            .data(|d| d.get_temp::<bool>(egui::Id::unique("window-controls-open")))
+            .unwrap_or(false);
+        let drop =
+            34. * ctx.animate_bool_with_time(egui::Id::unique("volume-drop"), controls_open, 0.16);
         let volume_box = Rect::from_min_size(
-            pos2(r.right() - pad - slider - 70., r.top() + 24.),
+            pos2(r.right() - pad - slider - 70., r.top() + 24. + drop),
             vec2(slider + 70., 46.),
         );
         glass(chrome.painter(), volume_box, 23, 0.);
@@ -1032,7 +1056,7 @@ impl ValorShellApp {
         }
         if tool(
             &mut side,
-            if self.play.full {
+            if self.screen.full {
                 icon::MINIMIZE
             } else {
                 icon::MAXIMIZE

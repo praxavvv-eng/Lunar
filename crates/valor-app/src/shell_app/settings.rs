@@ -12,6 +12,11 @@ pub(super) struct Preferences {
     pub outline: bool,
     pub audio: String,
     pub subs: String,
+    pub nav_style: usize,
+    pub glass: bool,
+    pub art_high: bool,
+    pub immersive: bool,
+    pub play_fullscreen: bool,
 }
 pub(super) const FITS: [&str; 3] = ["Fit", "Fill", "Original"];
 impl Default for Preferences {
@@ -26,6 +31,11 @@ impl Default for Preferences {
             outline: true,
             audio: "eng".into(),
             subs: "eng".into(),
+            nav_style: 0,
+            glass: false,
+            art_high: true,
+            immersive: true,
+            play_fullscreen: true,
         }
     }
 }
@@ -38,12 +48,27 @@ impl Preferences {
 fn options<T: PartialEq + Copy>(ui: &mut Ui, key: &str, value: &mut T, choices: &[(T, &str)]) {
     ui.add_space(8.);
     ui.horizontal_wrapped(|ui| {
-        ui.add_sized(
-            vec2(168., 32.),
-            egui::Label::new(RichText::new(key).font(medium(14.))),
-        );
+        setting_name(ui, key);
         segmented(ui, value, choices);
     });
+}
+fn toggle_row(ui: &mut Ui, label: &str, value: &mut bool) {
+    ui.add_space(8.);
+    ui.horizontal(|ui| {
+        setting_name(ui, label);
+        switch(ui, value, label);
+    });
+}
+/// Left-aligned setting name in a fixed column.
+fn setting_name(ui: &mut Ui, label: &str) {
+    ui.allocate_ui_with_layout(
+        vec2(168., 32.),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.set_min_width(168.);
+            ui.label(RichText::new(label).font(medium(14.)));
+        },
+    );
 }
 fn section(ui: &mut Ui, label: &str) {
     ui.add_space(8.);
@@ -53,6 +78,7 @@ fn section(ui: &mut Ui, label: &str) {
 impl ValorShellApp {
     pub(super) fn save_prefs(&mut self, ctx: &egui::Context) {
         apply(ctx, self.prefs.color());
+        GLASS.store(self.prefs.glass, std::sync::atomic::Ordering::Relaxed);
         if self
             .db
             .set_kv(
@@ -175,9 +201,55 @@ impl ValorShellApp {
                     ui.label("Custom");
                     ui.color_edit_button_srgb(&mut pref.accent);
                 });
+                section(ui, "Navigation style");
+                ui.add_space(6.);
+                let accent = ui.visuals().hyperlink_color;
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(12., 12.);
+                    for (style, label) in home::NAV_STYLES.iter().enumerate() {
+                        let (r, response) =
+                            ui.allocate_exact_size(vec2(152., 112.), Sense::click());
+                        focus(ui, &response, r, 12);
+                        let preview = Rect::from_min_size(r.min, vec2(152., 86.));
+                        home::nav_preview(ui.painter(), preview, style, accent);
+                        if pref.nav_style == style {
+                            ui.painter().rect_stroke(
+                                preview,
+                                10,
+                                Stroke::new(2., WHITE),
+                                egui::StrokeKind::Outside,
+                            );
+                        }
+                        ui.painter().text(
+                            pos2(r.center().x, r.bottom() - 9.),
+                            Align2::CENTER_CENTER,
+                            *label,
+                            medium(12.5),
+                            if pref.nav_style == style { WHITE } else { SOFT },
+                        );
+                        if response
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            pref.nav_style = style;
+                        }
+                    }
+                });
+                section(ui, "Look and window");
+                toggle_row(ui, "Glass appearance", &mut pref.glass);
+                small(ui, "Translucent bars, menus and overlays. This is not a live blur.");
+                options(
+                    ui,
+                    "Artwork quality",
+                    &mut pref.art_high,
+                    &[(false, "Standard"), (true, "High")],
+                );
+                toggle_row(ui, "Start in full screen", &mut pref.immersive);
+                small(ui, "F11 switches between full screen and a window at any time.");
             }
             2 => {
                 section(ui, "Player controls");
+                toggle_row(ui, "Open in full screen", &mut pref.play_fullscreen);
                 options(
                     ui,
                     "Hide controls after",

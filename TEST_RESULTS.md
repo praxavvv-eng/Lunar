@@ -1,3 +1,9 @@
+# 2.2.0 (local, unpublished)
+
+- 14 valor-app tests passed on a Linux development build; clippy passed for x86_64-pc-windows-gnu (deprecation warnings only).
+- Screens checked on Linux with a demo library: four navigation styles, Continue Watching removal, cast, About, mapping dialog, settings, player controls, window controls, 760x600 window.
+- Not run: the Windows executable, installers, live TMDB requests, performance measurements.
+
 # Lunar 2.1.0 Windows x64 verification
 
 [Windows run 51312108116](https://github.com/praxavvv-eng/Lunar/actions/runs/51312108116) built [b94adce](https://github.com/praxavvv-eng/Lunar/commit/b94adce991b58c59ca86f71957b45e8caa590d37). The 16-file redesign was applied to 97b7d7e and reverse-checked before packaging changes.

@@ -86,7 +86,7 @@ Section "Lunar"
   CreateShortcut "$DESKTOP\Lunar Redesign.lnk" "$INSTDIR\Lunar.exe"
   CreateShortcut "$SMPROGRAMS\Lunar Redesign.lnk" "$INSTDIR\Lunar.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LunarRedesign" "DisplayName" "Lunar Redesign"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LunarRedesign" "DisplayVersion" "2.1.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LunarRedesign" "DisplayVersion" "2.2.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LunarRedesign" "DisplayIcon" "$INSTDIR\Lunar.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LunarRedesign" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd

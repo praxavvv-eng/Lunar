@@ -8,7 +8,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const MAX_GPU_TEXTURES: usize = 256;
-const MAX_GPU_BYTES: usize = MAX_GPU_TEXTURES * 320 * 180 * 4;
+// Room for a screen of high-resolution artwork; least recently used goes first.
+const MAX_GPU_BYTES: usize = 192 * 1024 * 1024;
 const WORKER_THREADS: usize = 3;
 const REJECT_COOLDOWN: Duration = Duration::from_secs(4);
 const UPLOAD_BUDGET: Duration = Duration::from_millis(3);
@@ -302,12 +303,19 @@ fn decode_disk_thumbnail(path: &std::path::Path) -> Option<ColorImage> {
         .decode()
         .ok()?;
     // Size according to the requested TMDB variant, including old cache entries.
-    let edge = match path.file_name()?.to_str()?.split('_').next()? {
-        "w1280" => 1280,
-        "w780" => 780,
-        "w342" => 540,
-        "w300" => 320,
-        _ => 600,
+    // "original-780" caps the longest side explicitly.
+    let size = path.file_name()?.to_str()?.split('_').next()?;
+    let edge = match size.split_once('-') {
+        Some((_, cap)) => cap.parse().unwrap_or(1280),
+        None => match size {
+            "w1280" => 1280,
+            "w780" => 1200,
+            "w500" => 780,
+            "w342" => 540,
+            "w300" => 320,
+            "w185" => 300,
+            _ => 600,
+        },
     };
     let rgba = if img.width().max(img.height()) > edge {
         img.thumbnail(edge, edge).into_rgba8()

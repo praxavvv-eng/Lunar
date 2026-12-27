@@ -1,3 +1,12 @@
+# Lunar 2.2.0 (in progress)
+
+Base: main at ba640fa (v2.1.0). Work is local; not pushed (no GitHub write access in this environment).
+
+- Done: A to E, packaged locally. All planned items implemented; see RELEASE_NOTES.md.
+- Tests: 39 tests pass (app, core, library) on Linux; clippy passes for the Windows GNU target.
+- Unresolved: nothing run on Windows. No performance measurements. MSVC CI build and installer tests still to run.
+- Next: apply the source patch on main, run the Windows workflow, test on a PC, publish v2.2.0.
+
 # Lunar 2.1.0 for Windows
 
 Objective — refine the existing Valor-based local library and player while keeping the scanner, folder-first matching, SQLite files, watch history, settings and Windows Credential Manager entry compatible with v1.0.0. No upstream re-import or storage move.

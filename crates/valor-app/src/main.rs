@@ -20,7 +20,9 @@ fn main() -> eframe::Result<()> {
             .with_icon(std::sync::Arc::new(app_icon))
             .with_inner_size([win_w, win_h])
             .with_min_inner_size([680.0, 475.0])
-            .with_transparent(false),
+            .with_transparent(false)
+            // Lunar draws its own hidden window controls.
+            .with_decorations(false),
         centered: true,
         renderer: eframe::Renderer::Glow,
         ..Default::default()

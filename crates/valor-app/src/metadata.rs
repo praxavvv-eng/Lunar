@@ -23,6 +23,51 @@ pub struct TmdbEpisodeDetail {
     pub still_path: Option<String>,
 }
 
+/// Bumped when a cached record lacks fields the interface now needs.
+pub const META_SCHEMA: u32 = 2;
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct CastMember {
+    pub id: u64,
+    pub name: String,
+    pub character: Option<String>,
+    pub profile_path: Option<String>,
+}
+impl<'de> Deserialize<'de> for CastMember {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Repr {
+            // Caches written before schema 2 stored only the actor's name.
+            Name(String),
+            Full {
+                #[serde(default)]
+                id: u64,
+                name: String,
+                #[serde(default)]
+                character: Option<String>,
+                #[serde(default)]
+                profile_path: Option<String>,
+            },
+        }
+        Ok(match Repr::deserialize(d)? {
+            Repr::Name(name) => Self {
+                name,
+                ..Default::default()
+            },
+            Repr::Full {
+                id,
+                name,
+                character,
+                profile_path,
+            } => Self {
+                id,
+                name,
+                character,
+                profile_path,
+            },
+        })
+    }
+}
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct TmdbSeriesInfo {
     pub tmdb_id: u64,
@@ -37,7 +82,20 @@ pub struct TmdbSeriesInfo {
     #[serde(default)]
     pub title_logo: Option<String>,
     #[serde(default)]
-    pub cast: Vec<String>,
+    pub cast: Vec<CastMember>,
+    #[serde(default)]
+    pub schema: u32,
+    #[serde(default)]
+    pub original_title: String,
+    #[serde(default)]
+    pub release_date: String,
+    #[serde(default)]
+    pub original_language: String,
+    #[serde(default)]
+    pub countries: Vec<String>,
+    /// Age certificate and the region it applies to; never the TMDB score.
+    #[serde(default)]
+    pub certification: Option<(String, String)>,
     #[serde(default)]
     pub runtime: Option<u32>,
     #[serde(default)]
@@ -60,6 +118,53 @@ impl TmdbSeriesInfo {
             .then_some(1)
         })
     }
+}
+fn countries(json: &Value) -> Vec<String> {
+    let named: Vec<_> = json["production_countries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c["name"].as_str().map(str::to_owned))
+        .take(3)
+        .collect();
+    if !named.is_empty() {
+        return named;
+    }
+    json["origin_country"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.as_str().map(str::to_owned))
+        .take(3)
+        .collect()
+}
+/// India first, then the US and UK. The region is always reported with the rating.
+fn certification(tv: bool, json: &Value) -> Option<(String, String)> {
+    let rows = json[if tv {
+        "content_ratings"
+    } else {
+        "release_dates"
+    }]["results"]
+        .as_array()?;
+    for region in ["IN", "US", "GB"] {
+        let Some(row) = rows.iter().find(|r| r["iso_3166_1"] == region) else {
+            continue;
+        };
+        let rating = if tv {
+            row["rating"].as_str()
+        } else {
+            row["release_dates"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|d| d["certification"].as_str())
+                .find(|c| !c.is_empty())
+        };
+        if let Some(rating) = rating.filter(|r| !r.is_empty()) {
+            return Some((rating.to_owned(), region.to_owned()));
+        }
+    }
+    None
 }
 fn details(kind: &str, title: &str, detail_json: &Value) -> Option<TmdbSeriesInfo> {
     let tv = kind == "tv";
@@ -107,6 +212,25 @@ fn details(kind: &str, title: &str, detail_json: &Value) -> Option<TmdbSeriesInf
             .unwrap_or(0) as u32,
 
         enriched: true,
+        schema: META_SCHEMA,
+        original_title: detail_json[if tv {
+            "original_name"
+        } else {
+            "original_title"
+        }]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned(),
+        release_date: detail_json[if tv { "first_air_date" } else { "release_date" }]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        original_language: detail_json["original_language"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        countries: countries(detail_json),
+        certification: certification(tv, detail_json),
         runtime: detail_json["runtime"]
             .as_u64()
             .or_else(|| detail_json["episode_run_time"][0].as_u64())
@@ -115,8 +239,18 @@ fn details(kind: &str, title: &str, detail_json: &Value) -> Option<TmdbSeriesInf
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|c| c["name"].as_str().map(str::to_owned))
-            .take(7)
+            .filter_map(|c| {
+                Some(CastMember {
+                    id: c["id"].as_u64().unwrap_or_default(),
+                    name: c["name"].as_str()?.to_owned(),
+                    character: c["character"]
+                        .as_str()
+                        .filter(|x| !x.is_empty())
+                        .map(str::to_owned),
+                    profile_path: c["profile_path"].as_str().map(str::to_owned),
+                })
+            })
+            .take(14)
             .collect(),
         title_logo: detail_json["images"]["logos"]
             .as_array()
@@ -217,6 +351,7 @@ pub enum Request {
     Library(Vec<Group>),
     Find(Group, String),
     Choose(Group, u64),
+    Season(Arc<Group>, u32),
     Refresh(Group),
 }
 pub enum Update {
@@ -254,7 +389,13 @@ impl Client {
             if (path.starts_with("tv/") || path.starts_with("movie/"))
                 && path.matches('/').count() == 1
             {
-                url.push_str("?append_to_response=credits,images&include_image_language=en,null");
+                url.push_str("?append_to_response=credits,images,");
+                url.push_str(if path.starts_with("tv/") {
+                    "content_ratings"
+                } else {
+                    "release_dates"
+                });
+                url.push_str("&include_image_language=en,null");
             }
             let key = self.token.len() == 32 && self.token.bytes().all(|b| b.is_ascii_hexdigit());
             if key {
@@ -407,9 +548,9 @@ fn resolve(
         }
     }
     let mut prior = previous.filter(|(m, _)| m.tmdb_id == id);
-    let fresh = prior
-        .as_ref()
-        .is_some_and(|(m, t)| m.enriched && now - *t < 7 * 86400 && !refresh);
+    let fresh = prior.as_ref().is_some_and(|(m, t)| {
+        m.enriched && m.schema >= META_SCHEMA && now - *t < 7 * 86400 && !refresh
+    });
     let mut changed = !fresh;
     let (mut info, at) = if fresh {
         prior.take().unwrap()
@@ -447,6 +588,21 @@ fn resolve(
         );
     }
     Ok(Update::Info(key.clone(), Arc::new(info)))
+}
+fn add_season(
+    db: &Database,
+    key: &str,
+    sn: u32,
+    mut get: impl FnMut(&str) -> ResultT<Value>,
+) -> Option<TmdbSeriesInfo> {
+    let (mut info, at) = cached(db, key)?;
+    if !info.episodes.contains_key(&sn) {
+        let value = get(&format!("tv/{}/season/{sn}", info.tmdb_id)).ok()?;
+        info.episodes.insert(sn, season_data(&value)?);
+        let data = serde_json::to_string(&info).ok()?;
+        let _ = db.save_series_metadata_cache(key, &data, at);
+    }
+    Some(info)
 }
 pub fn worker(db: Arc<Database>, ctx: egui::Context) -> (Sender<Request>, Receiver<Update>) {
     let (tx, rx) = mpsc::channel();
@@ -491,6 +647,19 @@ pub fn worker(db: Arc<Database>, ctx: egui::Context) -> (Sender<Request>, Receiv
                 Some(Request::Find(g, q)) => (g, None, Some(q), true),
                 Some(Request::Choose(g, id)) => (g, Some(id), None, false),
                 Some(Request::Refresh(g)) => (g, None, None, true),
+                Some(Request::Season(g, sn)) => {
+                    let token = crate::credentials::read();
+                    if token != client.token {
+                        client.token = token;
+                        client.delay = Instant::now()
+                    }
+                    let reply = add_season(&db, &g.key, sn, |path| client.get(path));
+                    if let Some(info) = reply {
+                        let _ = results.send(Update::Info(g.key.clone(), Arc::new(info)));
+                        ctx.request_repaint();
+                    }
+                    continue;
+                }
                 None => {
                     if client.token.is_empty() {
                         pending.clear();
@@ -532,14 +701,17 @@ pub fn artwork(
             let file = dir.join(&key);
             let good = file.is_file()
                 || agent
-                    .get(format!("https://image.tmdb.org/t/p/{size}/{name}"))
+                    .get(format!(
+                        "https://image.tmdb.org/t/p/{}/{name}",
+                        size.split('-').next().unwrap_or(size)
+                    ))
                     .call()
                     .ok()
                     .filter(|r| r.status().is_success())
                     .and_then(|mut r| {
                         r.body_mut()
                             .with_config()
-                            .limit(5_000_000)
+                            .limit(14_000_000)
                             .read_to_vec()
                             .ok()
                     })
@@ -706,7 +878,7 @@ fn display_metadata_keeps_old_cache_readable() {
     let info=details("movie","A",&serde_json::json!({"id":1,"runtime":121,"credits":{"cast":[{"name":"Actor"}]},"images":{"logos":[{"iso_639_1":"en","file_path":"/mark.png"}]}})).unwrap();
     assert_eq!(info.runtime, Some(121));
     assert_eq!(info.title_logo.as_deref(), Some("/mark.png"));
-    assert_eq!(info.cast, ["Actor"]);
+    assert_eq!(info.cast[0].name, "Actor");
     let mut old = serde_json::to_value(info).unwrap();
     for k in ["runtime", "cast", "title_logo", "enriched"] {
         old.as_object_mut().unwrap().remove(k);
@@ -714,4 +886,44 @@ fn display_metadata_keeps_old_cache_readable() {
     let decoded: TmdbSeriesInfo = serde_json::from_value(old).unwrap();
     assert_eq!(decoded.tmdb_id, 1);
     assert!(!decoded.enriched);
+}
+
+#[test]
+fn cast_profiles_and_legacy_name_lists_both_decode() {
+    let info = details(
+        "tv",
+        "A",
+        &serde_json::json!({"id":1,
+            "credits":{"cast":[
+                {"id":7,"name":"Full","character":"Lead","profile_path":"/f.jpg"},
+                {"id":8,"name":"No Photo","character":""}]},
+            "content_ratings":{"results":[
+                {"iso_3166_1":"US","rating":"TV-14"},
+                {"iso_3166_1":"IN","rating":"U/A 13+"}]}}),
+    )
+    .unwrap();
+    assert_eq!(info.cast[0].profile_path.as_deref(), Some("/f.jpg"));
+    assert_eq!(info.cast[1].profile_path, None);
+    assert_eq!(info.cast[1].character, None);
+    assert_eq!(
+        info.certification,
+        Some(("U/A 13+".into(), "IN".into())),
+        "the local region wins over the US rating"
+    );
+    let mut old = serde_json::to_value(&info).unwrap();
+    old["cast"] = serde_json::json!(["Old Name"]);
+    old.as_object_mut().unwrap().remove("schema");
+    let decoded: TmdbSeriesInfo = serde_json::from_value(old).unwrap();
+    assert_eq!(decoded.cast[0].name, "Old Name");
+    assert!(decoded.schema < META_SCHEMA, "legacy records refresh");
+}
+#[test]
+fn movie_certificate_skips_blank_entries() {
+    let json = serde_json::json!({"release_dates":{"results":[
+        {"iso_3166_1":"IN","release_dates":[{"certification":""}]},
+        {"iso_3166_1":"US","release_dates":[{"certification":""},{"certification":"PG-13"}]}]}});
+    assert_eq!(
+        certification(false, &json),
+        Some(("PG-13".into(), "US".into()))
+    );
 }

@@ -1,8 +1,8 @@
 # Lunar for Windows
 
-Lunar 2.1 is a local movie and series player for Windows x64, based on [Valor v1.1.0](https://github.com/harsheye/valor/tree/b74fb58be82c15fbc25127cddcc927be4bc51acf). Lunar bundles Inter and Lucide. The original MIT license and copyright are in LICENSE. Component licenses accompany the executable.
+Lunar 2.2 is a local movie and series player for Windows x64, based on [Valor v1.1.0](https://github.com/harsheye/valor/tree/b74fb58be82c15fbc25127cddcc927be4bc51acf). Lunar bundles Inter and Lucide. The original MIT license and copyright are in LICENSE. Component licenses accompany the executable.
 
-[Download Lunar Redesign 2.1.0](https://github.com/praxavvv-eng/Lunar/releases/download/v2.1.0/Lunar-Redesign-Setup.exe) · [Standard installer](https://github.com/praxavvv-eng/Lunar/releases/download/v2.1.0/Lunar-Setup.exe) · [Portable ZIP](https://github.com/praxavvv-eng/Lunar/releases/download/v2.1.0/Lunar-Portable-x64.zip) · [Release notes and checksums](https://github.com/praxavvv-eng/Lunar/releases/tag/v2.1.0)
+Version 2.2.0 changes are listed in RELEASE_NOTES.md. The last published downloads are on the [v2.1.0 release](https://github.com/praxavvv-eng/Lunar/releases/tag/v2.1.0).
 
 ## Start watching
 

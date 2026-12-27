@@ -122,8 +122,30 @@ pub fn tool(ui: &mut Ui, code: &str, hint: &str, size: f32) -> Response {
     );
     r
 }
-/// Translucent "glass" surface used for everything that floats over artwork.
+/// Set by the Glass Appearance preference.
+pub static GLASS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Surface used for everything that floats over artwork. Glass mode is more
+/// translucent with a lit top edge; it does not blur what is behind it.
 pub fn glass(p: &Painter, r: Rect, radius: u8, lift: f32) {
+    if GLASS.load(std::sync::atomic::Ordering::Relaxed) {
+        p.rect(
+            r,
+            radius,
+            Color32::from_rgba_unmultiplied(120, 122, 138, 46)
+                .lerp_to_gamma(Color32::from_rgba_unmultiplied(190, 192, 205, 110), lift),
+            Stroke::new(1., Color32::from_white_alpha(70)),
+            StrokeKind::Inside,
+        );
+        let inset = (radius as f32).min(r.height() * 0.5);
+        if r.width() > 2. * inset {
+            p.hline(
+                (r.left() + inset)..=(r.right() - inset),
+                r.top() + 1.5,
+                Stroke::new(1., Color32::from_white_alpha(80)),
+            );
+        }
+        return;
+    }
     p.rect(
         r,
         radius,
@@ -377,9 +399,21 @@ pub fn picture(p: &Painter, r: Rect, texture: &TextureHandle, round: u8) {
     picture_tinted(p, r, texture, round, Color32::WHITE)
 }
 pub fn picture_tinted(p: &Painter, r: Rect, texture: &TextureHandle, round: u8, tint: Color32) {
+    picture_anchored(p, r, texture, round, tint, 0.5)
+}
+/// Cover crop that keeps `focus_y` (0 top, 1 bottom) of the spare height above.
+pub fn picture_anchored(
+    p: &Painter,
+    r: Rect,
+    texture: &TextureHandle,
+    round: u8,
+    tint: Color32,
+    focus_y: f32,
+) {
     let size = texture.size_vec2();
     let scale = (r.width() / size.x).max(r.height() / size.y);
-    let uv = Rect::from_center_size(pos2(0.5, 0.5), r.size() / (size * scale));
+    let shown = r.size() / (size * scale);
+    let uv = Rect::from_min_size(pos2((1. - shown.x) * 0.5, (1. - shown.y) * focus_y), shown);
     p.add(egui::epaint::RectShape::filled(r, round, tint).with_texture(texture.id(), uv));
 }
 pub fn clock(secs: f64) -> String {

@@ -1,20 +1,16 @@
-# Lunar 2.1.0 Windows x64 verification
+# Lunar 2.2.0 for Windows x64
 
-[Windows run 51312108116](https://github.com/praxavvv-eng/Lunar/actions/runs/51312108116) built [b94adce](https://github.com/praxavvv-eng/Lunar/commit/b94adce991b58c59ca86f71957b45e8caa590d37). The 16-file redesign was applied to 97b7d7e and reverse-checked before packaging changes.
+[Windows workflow 52117589425](https://github.com/praxavvv-eng/Lunar/actions/runs/52117589425) on [cfc2f00](https://github.com/praxavvv-eng/Lunar/commit/cfc2f003263a4a782a1c8d99b93d00f047de9c4d) passed.
 
-## Rebuilt from source on GitHub Actions
+- Formatting and locked release build passed. Clippy completed with a rustls provider deprecation and one BTreeMap entry suggestion.
+- 41 workspace tests passed. The separate multitrack test passed with a local generated MKV, giving 42 successful tests and zero failures.
+- Coverage includes legacy and structured credits, missing portraits, certification priority, physical artwork size, library rescans, generic filenames, persisted Season 0 and ordinary mappings, position and dismissal persistence, navigation settings, presentation commands and keyboard feedback.
+- egui rendered and tessellated test pages at six sizes and scaling combinations including 1366 × 768 and 1920 × 1080. These checks verify finite clipping bounds. They do not measure physical display quality.
+- Both NSIS installers were built from this revision. The hosted runner verified their extracted payloads, a v1 migration with a preserved data marker, standard reinstall, side-by-side installation and independent removal.
+- Verified the downloaded artifact digest and three release checksums, x64 Lunar.exe, libmpv-2.dll and vulkan-1.dll, version 2.2.0 and all nine mark sizes (16 through 256 pixels) embedded in Lunar.exe and each installer.
 
-- Formatting, locked release build and Clippy completed. Four warnings remain, one deprecated rustls provider call, two deprecated egui scroll offsets and an unused crop helper.
-- 39 workspace tests passed. The media test skipped in the normal run passed separately using a generated local MKV with two audio tracks and subtitles.
-- Checked x64 imports, extracted installer payloads, standard installation, v1 migration with a preserved data marker, side-by-side installation and uninstallation on the hosted Windows runner.
-- Verified the GitHub artifact digest and all three build checksums. The release uses the CI build for Lunar-Setup.exe and Lunar-Portable-x64.zip.
+## Local Windows checks
 
-## Original Redesign installer
+The downloaded build was not launched on the local laptop. Live cast retrieval, navigation and glass appearance, pointer hover and dismissal, episode dialog interaction, hardware video playback and physical fullscreen transitions remain unverified. The automated playback test uses a generated fixture and does not validate a visible GPU surface.
 
-Lunar-Redesign-Setup.exe comes directly from the supplied setup ZIP. Its SHA-256 is `97031eea87605a115d4b0ee2b6d22e903b3338a5a7616652ac84edecdf141300`. The separately rebuilt Redesign setup was tested in CI and retained in the workflow artifact.
-
-Static inspection found Lunar 2.1.0 x64 and all four Inter fonts from the supplied source. Both runtime DLLs and LICENSE match the CI package. Both Lunar.exe files report 2.1.0 and embed the four fonts. Their SHA-256 hashes differ, so binary reproducibility or exact correspondence to this source has not been established. The bundled README and third-party notices also differ. These checks do not certify the provenance or safety of the supplied installer.
-
-## Scope
-
-The original installer was inspected without launching it. No fresh on-device UI, fullscreen, startup latency or live TMDB checks were performed for this import. Earlier 2.0 results apply only to that release.
+No controlled startup, memory or frame-rate benchmark was performed. Multiple physical monitors and long offline sessions remain unverified. Binaries are unsigned.

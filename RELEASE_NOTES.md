@@ -1,13 +1,18 @@
-# Lunar 2.1.0 for Windows x64
+# Lunar 2.2.0 for Windows x64
 
-This release brings the redesigned library and video player into the main Lunar source tree. The library uses floating navigation, cross-fading artwork, revised details and Inter typography. The player adds fading controls, centered playback actions, a revised timeline and a next-episode prompt.
+Choose the installer that matches your existing shortcut. All three packages were built from this tag, including both installers. Close Lunar before upgrading. Your existing library, matches, settings, watch history and saved TMDB key stay in the same location. These builds are unsigned.
 
-## Choose one download
+- [Lunar Redesign](https://github.com/praxavvv-eng/Lunar/releases/download/v2.2.0/Lunar-Redesign-Setup.exe) updates the separate Redesign installation.
+- [Lunar](https://github.com/praxavvv-eng/Lunar/releases/download/v2.2.0/Lunar-Setup.exe) updates a standard Lunar or Personal Cinema installation.
+- [Portable ZIP](https://github.com/praxavvv-eng/Lunar/releases/download/v2.2.0/Lunar-Portable-x64.zip) includes Lunar.exe and both runtime DLLs. Extract the whole folder before launching.
 
-- [Lunar-Redesign-Setup.exe](https://github.com/praxavvv-eng/Lunar/releases/download/v2.1.0/Lunar-Redesign-Setup.exe) is the original 2.1.0 Redesign installer, preserved byte for byte. Use it if your existing shortcut is **Lunar Redesign**. It installs alongside standard Lunar.
-- [Lunar-Setup.exe](https://github.com/praxavvv-eng/Lunar/releases/download/v2.1.0/Lunar-Setup.exe) is the standard installer built from this tag by GitHub Actions. It updates an existing standard Lunar or Personal Cinema installation.
-- [Lunar-Portable-x64.zip](https://github.com/praxavvv-eng/Lunar/releases/download/v2.1.0/Lunar-Portable-x64.zip) contains the GitHub Actions build and both runtime DLLs. Extract the complete ZIP before running Lunar.exe.
+## Highlights
 
-Close Lunar before installing. The editions share the same local library, watch history, settings and TMDB credential. Run one edition at a time. These packages are unsigned. SHA256SUMS.txt lists the three download hashes.
+- Lunar opens borderless. Use F11 to restore a window, F10 for window controls, or point to the upper-right edge. In windowed mode, drag the top strip and resize from the edges.
+- Appearance offers four navigation layouts, optional translucent glass surfaces and Standard or High artwork. Poster titles appear on interaction. The new Lunar mark is shared across the app and installers.
+- Continue Watching starts at 15 seconds. Use × on a card to dismiss a title without losing progress. Playing it again for 12 seconds clears the dismissal.
+- Detail pages show cast portraits, local and TMDB totals, and region-labelled certification when available. Existing cached names remain usable offline while online credits refresh in the background.
+- The episode mapping dialog supports TMDB choices, manual numbers and Season 0 specials.
+- Play and Resume open fullscreen. Esc returns to the library. F, F11 or double-click switches video display mode.
 
-See Test-Results.md for the distinction between the original installer and the Windows CI builds. The prior [v2.0.0 release](https://github.com/praxavvv-eng/Lunar/releases/tag/v2.0.0) remains available.
+See Test-Results.md for the scope of testing and SHA256SUMS.txt for download hashes.

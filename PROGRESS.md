@@ -1,10 +1,9 @@
-# Lunar 2.2.0
+# Lunar v2.2.0
 
-- Baseline ba640fa on main, v2.1.0 Inter redesign and both NSIS targets. Keep storage, scanner, WGL workaround and mpv context.
-- A in progress. Next migrate cached cast entries and add independent group dismissals, then B window/navigation, C details/art, D player, E Windows tests and publication. No new checks yet.
-- A · metadata.rs, shell_app and playback now decode legacy actors, refresh schema via existing IDs, render photos and persist group dismissal separately from resume. New tests pending CI. Next B borderless shell and navigation.
-- B · 2b23e32 followed by window.rs shared WGL state, F10/F11 chrome, four navigation styles, glass and Appearance persistence. Format checked, CI pending. Next C card layout and artwork.
-- C · 0297d65 CI identified a viewport borrow conflict, corrected in window.rs. Poster-only grids, hero prefetch, adaptive DPI variants and legacy disk lookup implemented. Next mapping and About, then branding.
-- C · a1ceda9 followed by mapping.rs modal, requested season fetch, immediate placement, About and updated SVG, PNG, 9 ICO sizes and NSIS bitmap. Reviewed vector render. Next D auto fullscreen and overlay.
-- D · 1c4c7d1 followed by unified Play/Resume presentation handling, smaller transport and timeline, single Esc back, presentation tests. WGL extra row and retained frame intact. Next E package and verify source builds.
-- E · accef67 followed by workspace and both NSIS versions 2.2.0. Existing migration test extended to specials. Next verify Windows build, regression results and all three fresh artifacts.
+- Released v2.2.0 from cfc2f00 on main. Windows run 52117589425 passed. Both NSIS installers and the portable package came from this run. All five GitHub asset hashes and the source tag were verified.
+- A · 2b23e32 migrated cached credits, added cast portraits, independent group dismissal and a 15 second shelf threshold. Existing database, credentials, resume data and scanner preserved.
+- B · 0297d65 added shared borderless presentation, F10/F11 controls, navigation styles and translucent appearance. Keep WGL's extra compositor pixel and same-media frame retention.
+- C · a1ceda9 and 1c4c7d1 updated cards, adaptive artwork, credits and certifications, mapping.rs, About and the lunar.svg master. Regenerate icon assets with packaging/render-mark.ps1.
+- D · accef67 added automatic fullscreen, Esc back to library and smaller playback controls.
+- E · cfc2f00 passed formatting, locked release build, 41 workspace tests plus separate multitrack playback, installer upgrade and removal. Verified all nine embedded icon sizes. Two nonblocking warnings in TEST_RESULTS.md.
+- No pending release steps. Next development starts at latest main. The first optional hardware check is cast refresh and fullscreen transitions on a real library. Live laptop tests skipped by request. Keep personal media and credentials out of Git.
